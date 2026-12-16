@@ -55,6 +55,21 @@ Read the SQLite artifact from Python with only the standard library:
 python3 examples/python/sqlite_consumer.py target/example/artifact.sqlite
 ```
 
+Try two read-only queries on a full artifact with the SQLite CLI.
+
+```bash
+sqlite3 -readonly -header -column target/example/artifact.sqlite < examples/sql/duplicate-bodies.sql
+sqlite3 -readonly -header -column target/example/artifact.sqlite < examples/sql/review-hotspots.sql
+```
+
+- [Duplicate bodies](examples/sql/duplicate-bodies.sql) groups matching normalized
+  function and method bodies across files in the same language. The 15-line
+  cutoff filters out small helpers. Compare the source before merging matches.
+- [Review hotspots](examples/sql/review-hotspots.sql) ranks functions by how
+  often the artifact recorded updates to their file, then by decision count.
+  A fresh scan starts at zero updates. Each update counts for the whole file,
+  even if the function itself stayed the same.
+
 ## CLI surface
 
 | Command | Purpose | Key options |

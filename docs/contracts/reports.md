@@ -30,9 +30,9 @@ part of this contract.
     "db_path": "/tmp/code.sqlite",
     "root_path": "/repo",
     "artifact_id": "artifact-0123456789abcdef0123456789abcdef",
-    "schema_version": 7,
+    "schema_version": 8,
     "extract_contract_version": 4,
-    "sqlite_schema_version": 7,
+    "sqlite_schema_version": 8,
     "hash_algorithm": "blake3",
     "parser_inventory_fingerprint": "sha256:...",
     "capability_snapshot_fingerprint": "sha256:...",
@@ -40,7 +40,7 @@ part of this contract.
   },
   "tool": {
     "binary_name": "julie-extract",
-    "binary_version": "3.7.1"
+    "binary_version": "3.12.1"
   },
   "revision": {
     "latest_revision_id": 7,
@@ -146,10 +146,11 @@ part of this contract.
       "artifact_write_plan": 42,
       "artifact_write_file_symbol_insert": 96,
       "artifact_write_child_rows": 312,
-      "artifact_write_resolution": 88,
+      "artifact_write_foreign_key_check": 88,
       "artifact_write_index_build": 0,
       "artifact_write_commit": 31,
-      "artifact_write_wal_checkpoint": 12
+      "artifact_write_wal_checkpoint": 12,
+      "report_queries": 8
     },
     "languages": {
       "rust": {
@@ -336,7 +337,7 @@ fresh aggregates after deltas should read the artifact or run a full scan.
 `status`, `version`, `last_full_revision`, `counts`, `gated_languages`, and
 `failed` are pass-derived and always present.
 
-`counts.rows_written` and `counts.totals` are exhaustive for SQLite schema v7
+`counts.rows_written` and `counts.totals` are exhaustive for SQLite schema v8
 row domains. Commands must emit every key with `0` when that row kind is not
 written or not present.
 
@@ -442,6 +443,9 @@ Fields:
 - `phases`: command-specific phase timings in milliseconds. `scan` phase keys
   include `existing_artifact`, `discovery`, `extraction_spool`, `writer_open`,
   and `artifact_write` when those phases run.
+- `report_queries` measures the post-write reads for metadata, revision, totals,
+  and per-file counts. This time is included in `total_duration_ms`. JSON
+  serialization and output are excluded.
 - `artifact_write_*`: the sub-phase split of `artifact_write`. The segments are
   disjoint and cover the whole write, so they sum to `artifact_write` up to
   per-key millisecond truncation. Keys:
@@ -453,7 +457,7 @@ Fields:
   - `artifact_write_child_rows`: every other row domain — reference sites,
     identifiers, relationships, pending relationships, literals, source regions,
     structural facts, complexity metrics, parse diagnostics.
-  - `artifact_write_resolution`: the in-transaction reference-resolution pass.
+  - `artifact_write_foreign_key_check`: validation of foreign keys before commit.
   - `artifact_write_index_build`: secondary-index creation. Non-zero only on the
     fresh-artifact bulk-load path, which defers index building to the end of the
     write; `0` on every incremental write, where the indexes already exist.

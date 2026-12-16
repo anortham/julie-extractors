@@ -13,7 +13,7 @@ Contract version:
 
 - CLI contract: `1`
 - Extraction contract: `4`
-- SQLite schema: `7`
+- SQLite schema: `8`
 
 These values mirror `EXTRACT_CONTRACT_VERSION` / `SQLITE_SCHEMA_VERSION` in
 `crates/julie-extract-artifact/src/schema.rs`; those constants are the source of truth when
@@ -49,7 +49,7 @@ julie-extract check --path <path> [--json] < source-text
   than the root it already records.
 - `--file <path>`: target file. Required for `update` and `delete`.
 - `--json`: write the stable JSON report to stdout.
-- `--strict-schema`: fail instead of migrating an older compatible artifact.
+- `--strict-schema`: refuse older schemas on reads. Writes always require the current schema, even with `scan --force`.
 - `--ignore-file <path>`: extra gitignore-style ignore file. Repeatable.
 
 `scan` additionally accepts three opt-in process-lifecycle flags — `--spool-dir`,
@@ -363,10 +363,15 @@ update new_path
 
 ### `info`
 
-Reads artifact metadata without mutating the database. `info` is the canonical
-preflight command for schema version, extraction contract version, root path,
-hash algorithm, parser inventory fingerprint, capability snapshot fingerprint,
-row totals, and full per-file row attribution.
+Reads one SQLite snapshot without mutating the database. Use `info --json`
+for the artifact versions, root path, hash algorithm, fingerprints, latest
+revision, row totals, and full per-file breakdown. Plain `info` checks metadata
+and table availability without counting rows.
+
+For a current-schema artifact, a missing required table or an unreadable
+report query returns `schema_incompatible` (exit 3). Older compatible schemas
+retain best-effort reporting unless `--strict-schema` is set. This command
+does not perform a full SQLite integrity check.
 
 ### `languages`
 

@@ -30,9 +30,9 @@ use crate::args::{
 };
 use crate::artifact_access::{
     ArtifactAccess, ExistingArtifact, artifact_report_from_connection, existing_artifact_for_root,
-    file_row_attribution, latest_revision_id, load_existing_content_hashes, open_artifact,
-    open_artifact_for_info, open_artifact_for_rebind, open_artifact_for_root,
-    producer_generation_matches, scan_file_row_attribution, table_totals, write_rebind,
+    latest_revision_id, load_existing_content_hashes, open_artifact, open_artifact_for_info,
+    open_artifact_for_rebind, open_artifact_for_root, producer_generation_matches,
+    scan_file_row_attribution, table_totals, write_rebind,
 };
 use crate::capability_snapshot::{
     artifact_capability_snapshot, current_capability_fingerprints, flags, kind_coverage_json,
@@ -522,7 +522,8 @@ fn scan_collecting_warnings(
                     let connection = writer.connection();
                     let has_source_errors =
                         !extracted.errors.is_empty() || !discovered.errors.is_empty();
-                    let totals = table_totals(connection);
+                    let report_started = Instant::now();
+                    let totals = table_totals(connection, args.json);
                     let artifact = match artifact_report_from_connection(&db, connection) {
                         Ok(artifact) => artifact,
                         Err(error) => {
@@ -555,10 +556,17 @@ fn scan_collecting_warnings(
                     } else {
                         ReportStatus::NoChange
                     };
+                    let latest_revision_id = latest_revision_id(connection);
+                    let file_rows = scan_file_row_attribution(connection, args.json);
+                    record_profile_phase(
+                        &mut profile_phases,
+                        "report_queries",
+                        report_started.elapsed(),
+                    );
                     let mut report = base_report(status, ReportOperation::Scan, mode, input)
                         .with_artifact(artifact)
                         .with_revision(ReportRevision {
-                            latest_revision_id: latest_revision_id(connection),
+                            latest_revision_id,
                             created_revision_id: write_result.revision_id,
                         })
                         .with_totals(totals)
@@ -586,7 +594,6 @@ fn scan_collecting_warnings(
                         (extracted.errors.len() + discovered.errors.len()) as i64;
                     report.counts.rows_written =
                         rows_written_with_capabilities(&capability_rows_written, &write_result);
-                    let file_rows = scan_file_row_attribution(connection, args.json);
                     report.counts.file_rows_truncated = file_rows.truncated;
                     report.counts.file_rows = file_rows.rows;
                     report
@@ -866,7 +873,7 @@ fn update(args: UpdateArgs) -> CommandOutcome {
                         latest_revision_id: latest_revision_id(connection),
                         created_revision_id: write_result.revision_id,
                     })
-                    .with_totals(table_totals(connection));
+                    .with_totals(table_totals(connection, args.json));
                     for conflict in crate::reports::reference_site_conflict_diagnostics(
                         &write_result.reference_site_conflicts,
                         Some(&root),
@@ -1238,8 +1245,12 @@ fn info(args: InfoArgs) -> CommandOutcome {
         root_relative_path: None,
     };
 
-    match open_artifact_for_info(&args.db, args.strict_schema) {
-        Ok(artifact) => {
+    let info = open_artifact_for_info(&args.db, args.strict_schema).and_then(|artifact| {
+        let (revision, counts) = artifact.read_counts(args.json)?;
+        Ok((artifact, revision, counts))
+    });
+    match info {
+        Ok((artifact, latest_revision_id, counts)) => {
             let mut report = base_report(
                 ReportStatus::Ok,
                 ReportOperation::Info,
@@ -1248,13 +1259,10 @@ fn info(args: InfoArgs) -> CommandOutcome {
             )
             .with_artifact(artifact.report)
             .with_revision(ReportRevision {
-                latest_revision_id: latest_revision_id(&artifact.connection),
+                latest_revision_id,
                 created_revision_id: None,
-            })
-            .with_totals(table_totals(&artifact.connection));
-            let file_rows = file_row_attribution(&artifact.connection, None);
-            report.counts.file_rows_truncated = file_rows.truncated;
-            report.counts.file_rows = file_rows.rows;
+            });
+            report.counts = counts;
             report.warnings.extend(artifact.warnings);
             outcome(report, 0, args.json)
         }
@@ -2133,7 +2141,7 @@ fn cleanup_skipped_update(
                 latest_revision_id: latest_revision_id(connection),
                 created_revision_id: write_result.revision_id,
             })
-            .with_totals(table_totals(connection))
+            .with_totals(table_totals(connection, json_report))
             .with_warning(update_skip_diagnostic(
                 reason,
                 write_result.files_changed > 0,
@@ -2222,7 +2230,7 @@ fn cleanup_delete(
                 latest_revision_id: latest_revision_id(connection),
                 created_revision_id: write_result.revision_id,
             })
-            .with_totals(table_totals(connection));
+            .with_totals(table_totals(connection, json_report));
             report.counts.files_deleted = write_result.files_changed as i64;
             report.counts.rows_written =
                 rows_written_with_capabilities(&capability_rows_written, &write_result);
@@ -3024,6 +3032,33 @@ mod tests {
         assert_eq!(warning.code, ReportCode::SpoolLockUnavailable);
         assert_eq!(warning.path.as_deref(), Some("/mnt/scratch/spools"));
         assert!(warning.recoverable);
+    }
+
+    #[test]
+    fn info_text_mode_skips_per_file_queries() {
+        let _guard = crate::artifact_access::SCAN_ATTRIBUTION_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let fixture = ScanFixture::new();
+        let db = fixture.root().join("artifact.sqlite");
+        let writer =
+            ArtifactWriter::open_path(&db, new_artifact_metadata(fixture.root(), None)).unwrap();
+        drop(writer);
+        crate::artifact_access::ATTRIBUTION_CALL_COUNT
+            .store(0, std::sync::atomic::Ordering::SeqCst);
+
+        let result = info(InfoArgs {
+            db,
+            strict_schema: true,
+            json: false,
+        });
+
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(
+            crate::artifact_access::ATTRIBUTION_CALL_COUNT
+                .load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
     }
 
     #[test]

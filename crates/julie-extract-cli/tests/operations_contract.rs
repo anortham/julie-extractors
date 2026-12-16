@@ -378,7 +378,12 @@ fn scan_report_includes_profile_phases_and_language_timings() {
         profile["total_duration_ms"].as_u64().is_some(),
         "profile should include total_duration_ms: {profile:#?}"
     );
-    for phase in ["discovery", "extraction_spool", "artifact_write"] {
+    for phase in [
+        "discovery",
+        "extraction_spool",
+        "artifact_write",
+        "report_queries",
+    ] {
         assert!(
             profile["phases"][phase].as_u64().is_some(),
             "profile phase {phase} should be present: {profile:#?}"
@@ -1429,6 +1434,27 @@ fn info_is_read_only_for_artifact_metadata_and_revisions() {
 }
 
 #[test]
+fn scan_top_files_match_the_full_info_order_across_ties() {
+    let fixture = FixtureRoot::with_file("z.rs", "fn z() { call(); }");
+    for n in 0..24 {
+        std::fs::write(fixture.path(&format!("f{n:02}.rs")), "fn f() {}").unwrap();
+    }
+    let db = fixture.path("artifact.sqlite");
+    let summary = json_report(&scan(fixture.root_str(), &db));
+    let full = json_report(&julie_extract(&["info", "--db", path_str(&db), "--json"]));
+    let files = full["counts"]["file_rows"].as_array().unwrap();
+
+    assert_eq!(files.len(), 25);
+    assert_eq!(files[0]["path"], "z.rs");
+    assert_eq!(files[19]["path"], "f18.rs");
+    assert_eq!(summary["counts"]["file_rows_truncated"], true);
+    assert_eq!(
+        summary["counts"]["file_rows"].as_array().unwrap(),
+        &files[..20]
+    );
+}
+
+#[test]
 fn info_json_reports_per_file_extraction_row_attribution() {
     let fixture = FixtureRoot::new();
     let db = fixture.path("artifact.sqlite");
@@ -1485,6 +1511,53 @@ fn info_json_reports_per_file_extraction_row_attribution() {
         );
     }
     assert_eq!(artifact_fingerprint(&db), before);
+}
+
+#[test]
+fn info_rejects_a_current_artifact_missing_a_required_table() {
+    let fixture = FixtureRoot::new();
+    let db = fixture.path("artifact.sqlite");
+    assert_success(scan(fixture.root_str(), &db));
+    Connection::open(&db)
+        .unwrap()
+        .execute("DROP TABLE parse_diagnostics", [])
+        .unwrap();
+
+    let output = julie_extract(&["info", "--db", path_str(&db), "--json"]);
+    assert_eq!(output.status.code(), Some(3));
+    let report = json_report(&output);
+    assert_eq!(report["status"], "failed");
+    assert_eq!(report["errors"][0]["code"], "schema_incompatible");
+    assert!(
+        report["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("parse_diagnostics")
+    );
+
+    let text = julie_extract(&["info", "--db", path_str(&db), "--strict-schema"]);
+    assert_eq!(text.status.code(), Some(3));
+}
+
+#[test]
+fn info_rejects_unreadable_per_file_rows_in_a_current_artifact() {
+    let fixture = FixtureRoot::new();
+    let db = fixture.path("artifact.sqlite");
+    assert_success(scan(fixture.root_str(), &db));
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "ALTER TABLE parse_diagnostics RENAME COLUMN file_id TO other_id",
+            [],
+        )
+        .unwrap();
+
+    let output = julie_extract(&["info", "--db", path_str(&db), "--json"]);
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(
+        json_report(&output)["errors"][0]["code"],
+        "schema_incompatible"
+    );
 }
 
 #[test]

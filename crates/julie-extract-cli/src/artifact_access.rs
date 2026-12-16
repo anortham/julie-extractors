@@ -6,7 +6,7 @@ use julie_extract_artifact::metadata::{
     read_metadata,
 };
 use julie_extract_artifact::reports::{
-    ArtifactReport, ReportCode, ReportDiagnostic, ReportFileRows, RowDomainCounts,
+    ArtifactReport, ReportCode, ReportCounts, ReportDiagnostic, ReportFileRows, RowDomainCounts,
 };
 use julie_extract_artifact::schema::{EXTRACT_CONTRACT_VERSION, SQLITE_SCHEMA_VERSION};
 use rusqlite::{Connection, OpenFlags, params};
@@ -43,7 +43,7 @@ pub(crate) struct OpenArtifact {
 }
 
 pub(crate) struct OpenInfoArtifact {
-    pub(crate) connection: Connection,
+    connection: Connection,
     pub(crate) report: ArtifactReport,
     pub(crate) warnings: Vec<ReportDiagnostic>,
 }
@@ -175,6 +175,20 @@ pub(crate) fn open_artifact_for_info(
             )
         })?;
     apply_reader_pragmas(&connection, db_path)?;
+    // The connection owns one read snapshot until the info report is complete.
+    connection
+        .execute_batch("BEGIN DEFERRED")
+        .map_err(|error| {
+            command_error(
+                1,
+                ReportCode::DbOpenFailed,
+                format!("could not start artifact read: {error}"),
+                Some(display_path(db_path)),
+                None,
+                true,
+                json!({}),
+            )
+        })?;
     let metadata = read_metadata(&connection).map_err(|error| {
         command_error(
             3,
@@ -629,31 +643,91 @@ fn metadata_i64(
     })
 }
 
-pub(crate) fn table_totals(connection: &Connection) -> RowDomainCounts {
-    RowDomainCounts {
-        artifact_metadata: table_count(connection, "artifact_metadata"),
-        parser_inventory: table_count(connection, "parser_inventory"),
-        language_capabilities: table_count(connection, "language_capabilities"),
-        language_capability_fixtures: table_count(connection, "language_capability_fixtures"),
-        language_capability_gaps: table_count(connection, "language_capability_gaps"),
-        extraction_revisions: table_count(connection, "extraction_revisions"),
-        revision_file_changes: table_count(connection, "revision_file_changes"),
-        files: table_count(connection, "files"),
-        symbols: table_count(connection, "symbols"),
-        symbol_annotations: table_count(connection, "symbol_annotations"),
-        reference_sites: table_count(connection, "reference_sites"),
-        identifiers: table_count(connection, "identifiers"),
-        relationships: table_count(connection, "relationships"),
-        pending_relationships: table_count(connection, "pending_relationships"),
-        type_facts: table_count(connection, "type_facts"),
-        type_argument_usages: table_count(connection, "type_argument_usages"),
-        type_arguments: table_count(connection, "type_arguments"),
-        literals: table_count(connection, "literals"),
-        source_regions: table_count(connection, "source_regions"),
-        structural_facts: table_count(connection, "structural_facts"),
-        complexity_metrics: table_count(connection, "complexity_metrics"),
-        parse_diagnostics: table_count(connection, "parse_diagnostics"),
+impl OpenInfoArtifact {
+    pub(crate) fn read_counts(
+        &self,
+        json: bool,
+    ) -> Result<(Option<i64>, ReportCounts), CommandError> {
+        let latest_revision = self.read_domain(query_latest_revision_id(&self.connection))?;
+        let totals = query_table_totals(|sql| {
+            if json {
+                self.read_domain(self.connection.query_row(sql, [], |row| row.get(0)))
+            } else {
+                self.read_domain(self.connection.prepare(sql).map(|_| 0))
+            }
+        })?;
+        let mut counts = ReportCounts {
+            totals,
+            ..ReportCounts::default()
+        };
+        if json {
+            counts.file_rows = self
+                .read_domain(file_row_attribution(&self.connection, None))?
+                .rows;
+        }
+        Ok((latest_revision, counts))
     }
+
+    fn read_domain<T: Default>(&self, result: rusqlite::Result<T>) -> Result<T, CommandError> {
+        if self.report.sqlite_schema_version < SQLITE_SCHEMA_VERSION
+            || self.report.schema_version < SQLITE_SCHEMA_VERSION
+        {
+            return Ok(result.unwrap_or_default());
+        }
+        result.map_err(|error| {
+            command_error(
+                3,
+                ReportCode::SchemaIncompatible,
+                format!("artifact report could not be read: {error}"),
+                Some(self.report.db_path.clone()),
+                None,
+                false,
+                json!({}),
+            )
+        })
+    }
+}
+
+pub(crate) fn table_totals(connection: &Connection, json: bool) -> RowDomainCounts {
+    if !json {
+        return RowDomainCounts::default();
+    }
+    query_table_totals(|sql| {
+        Ok(connection
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap_or_default())
+    })
+    .unwrap_or_default()
+}
+
+fn query_table_totals(
+    query: impl Fn(&str) -> Result<i64, CommandError>,
+) -> Result<RowDomainCounts, CommandError> {
+    let count = |table: &str| query(&format!("SELECT COUNT(*) FROM {table}"));
+    Ok(RowDomainCounts {
+        artifact_metadata: count("artifact_metadata")?,
+        parser_inventory: count("parser_inventory")?,
+        language_capabilities: count("language_capabilities")?,
+        language_capability_fixtures: count("language_capability_fixtures")?,
+        language_capability_gaps: count("language_capability_gaps")?,
+        extraction_revisions: count("extraction_revisions")?,
+        revision_file_changes: count("revision_file_changes")?,
+        files: count("files")?,
+        symbols: count("symbols")?,
+        symbol_annotations: count("symbol_annotations")?,
+        reference_sites: count("reference_sites")?,
+        identifiers: count("identifiers")?,
+        relationships: count("relationships")?,
+        pending_relationships: count("pending_relationships")?,
+        type_facts: count("type_facts")?,
+        type_argument_usages: count("type_argument_usages")?,
+        type_arguments: count("type_arguments")?,
+        literals: count("literals")?,
+        source_regions: count("source_regions")?,
+        structural_facts: count("structural_facts")?,
+        complexity_metrics: count("complexity_metrics")?,
+        parse_diagnostics: count("parse_diagnostics")?,
+    })
 }
 
 #[derive(Debug, Default)]
@@ -683,7 +757,7 @@ pub(crate) fn scan_file_row_attribution(connection: &Connection, json: bool) -> 
     if !json {
         return FileRowAttribution::default();
     }
-    file_row_attribution(connection, Some(SCAN_REPORT_FILE_ROW_LIMIT))
+    file_row_attribution(connection, Some(SCAN_REPORT_FILE_ROW_LIMIT)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -697,17 +771,14 @@ pub(crate) static ATTRIBUTION_CALL_COUNT: std::sync::atomic::AtomicUsize =
 #[cfg(test)]
 pub(crate) static SCAN_ATTRIBUTION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-pub(crate) fn file_row_attribution(
+fn file_row_attribution(
     connection: &Connection,
     limit: Option<usize>,
-) -> FileRowAttribution {
+) -> rusqlite::Result<FileRowAttribution> {
     #[cfg(test)]
     ATTRIBUTION_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
-    let mut files = match file_row_accumulators(connection) {
-        Ok(files) => files,
-        Err(_) => return FileRowAttribution::default(),
-    };
+    let mut files = file_row_accumulators(connection)?;
 
     let count_queries: [CountQuery; 14] = [
         (
@@ -781,9 +852,7 @@ pub(crate) fn file_row_attribution(
         #[cfg(test)]
         ATTRIBUTION_GROUP_BY_QUERY_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
-        if add_grouped_counts(connection, sql, &mut files, setter).is_err() {
-            return FileRowAttribution::default();
-        }
+        add_grouped_counts(connection, sql, &mut files, setter)?;
     }
 
     let mut rows = files
@@ -799,25 +868,20 @@ pub(crate) fn file_row_attribution(
             }
         })
         .collect::<Vec<_>>();
-    rows.sort_by(|left, right| {
+    let by_size = |left: &ReportFileRows, right: &ReportFileRows| {
         right
             .total_rows
             .cmp(&left.total_rows)
             .then_with(|| left.path.cmp(&right.path))
-    });
-
-    let truncated = limit.is_some_and(|limit| rows.len() > limit);
-    if let Some(limit) = limit {
+    };
+    let limit = limit.unwrap_or(rows.len());
+    let truncated = rows.len() > limit;
+    if truncated {
+        rows.select_nth_unstable_by(limit, by_size);
         rows.truncate(limit);
     }
-    FileRowAttribution { rows, truncated }
-}
-
-fn table_count(connection: &Connection, table: &str) -> i64 {
-    let sql = format!("SELECT COUNT(*) FROM {table}");
-    connection
-        .query_row(&sql, [], |row| row.get(0))
-        .unwrap_or(0)
+    rows.sort_unstable_by(by_size);
+    Ok(FileRowAttribution { rows, truncated })
 }
 
 fn file_row_accumulators(
@@ -937,13 +1001,15 @@ fn set_parse_diagnostics(rows: &mut RowDomainCounts, count: i64) {
 }
 
 pub(crate) fn latest_revision_id(connection: &Connection) -> Option<i64> {
-    connection
-        .query_row(
-            "SELECT MAX(revision_id) FROM extraction_revisions",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap_or(None)
+    query_latest_revision_id(connection).unwrap_or_default()
+}
+
+fn query_latest_revision_id(connection: &Connection) -> rusqlite::Result<Option<i64>> {
+    connection.query_row(
+        "SELECT MAX(revision_id) FROM extraction_revisions",
+        [],
+        |row| row.get(0),
+    )
 }
 
 #[cfg(test)]
@@ -963,10 +1029,14 @@ mod tests {
     fn seed_artifact(db_path: &Path) {
         let (parser_inventory_fingerprint, capability_snapshot_fingerprint) =
             current_capability_fingerprints();
-        let connection = Connection::open(db_path).unwrap();
-        create_schema(&connection).unwrap();
+        let mut connection = Connection::open(db_path).unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        let transaction = connection.transaction().unwrap();
+        create_schema(&transaction).unwrap();
         initialize_metadata(
-            &connection,
+            &transaction,
             &ArtifactMetadata {
                 artifact_id: VALIDATED_ARTIFACT_ID.to_string(),
                 root_path: VALIDATED_ROOT.to_string(),
@@ -979,6 +1049,7 @@ mod tests {
             },
         )
         .unwrap();
+        transaction.commit().unwrap();
     }
 
     fn set_metadata(db_path: &Path, key: &str, value: &str) {
@@ -1004,6 +1075,36 @@ mod tests {
 
     fn metadata_rows(db_path: &Path) -> BTreeMap<String, String> {
         read_metadata(&Connection::open(db_path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn info_reads_one_snapshot_across_concurrent_commits() {
+        let _guard = SCAN_ATTRIBUTION_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let temp = TempDir::new().unwrap();
+        let db = temp.path().join("artifact.sqlite");
+        seed_artifact(&db);
+        let writer = Connection::open(&db).unwrap();
+        writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+        let before = table_totals(&writer, true);
+        let reader = open_artifact_for_info(&db, true)
+            .unwrap_or_else(|error| panic!("{}", error.diagnostic.message));
+
+        set_metadata(&db, "concurrent_change", "committed");
+
+        assert_eq!(
+            table_totals(&writer, true).artifact_metadata,
+            before.artifact_metadata + 1
+        );
+        assert_eq!(
+            reader
+                .read_counts(true)
+                .unwrap_or_else(|error| panic!("{}", error.diagnostic.message))
+                .1
+                .totals,
+            before
+        );
     }
 
     #[test]

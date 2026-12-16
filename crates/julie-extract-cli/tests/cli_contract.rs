@@ -340,9 +340,12 @@ fn strict_schema_rejects_older_v5_artifact_with_migration_required() {
     );
 
     let non_strict = julie_extract(&["info", "--db", old_v5_db.to_str().unwrap(), "--json"]);
+    assert_eq!(non_strict.status.code(), Some(0));
+    let report = json_report(&non_strict);
+    assert_eq!(report["counts"]["totals"]["artifact_metadata"], 11);
+    assert_eq!(report["counts"]["totals"]["files"], 0);
     assert_ne!(
-        json_report(&non_strict)["errors"][0]["code"],
-        "schema_migration_required",
+        report["errors"][0]["code"], "schema_migration_required",
         "without --strict-schema a v5 artifact must not be rejected for migration"
     );
 }
