@@ -214,3 +214,29 @@ fn razor_comment_first_in_a_block_keeps_the_code_members() {
         "the directive above the block stays a directive"
     );
 }
+
+#[test]
+fn adjacent_unquoted_bindings_keep_both_references_and_the_render_method() {
+    let results = extract(
+        "Schedule",
+        r#"<AgendaView StartDate=@start TimeFormat=@format />
+@code {
+    private RenderFragment Render() { return @<span>Today</span>; }
+}"#,
+    );
+
+    assert!(
+        results.parse_diagnostics.is_empty(),
+        "{:#?}",
+        results.parse_diagnostics
+    );
+    for name in ["start", "format"] {
+        assert!(
+            results
+                .identifiers
+                .iter()
+                .any(|identifier| { identifier.name == name && identifier.start_line == 1 })
+        );
+    }
+    assert!(results.symbols.iter().any(|symbol| symbol.name == "Render"));
+}

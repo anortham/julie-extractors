@@ -94,6 +94,7 @@ fn test_public_contract_version_marks_current_fact_families() {
         "razor-comment-extras-v1",
         "property-accessor-container-v1",
         "msbuild-source-includes-v1",
+        "razor-unquoted-bindings-v1",
     ] {
         assert!(
             version.contains(marker),

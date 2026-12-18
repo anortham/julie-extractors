@@ -88,6 +88,11 @@ In CI, the `Extractor Compatibility` job downloads the latest published release 
 
 classification: compatible
 
+`razor-unquoted-bindings-v1` uses the Razor grammar at `f41a1b0`. Unquoted
+component, directive and HTML attribute expressions can now produce separate
+references for adjacent bindings. Methods returning inline render fragments
+also parse without losing the surrounding declarations.
+
 `msbuild-source-includes-v1` adds pending imports for explicitly included
 MSBuild source files, including linked C# files and Razor components. The
 target is the source path, with forward slashes.
