@@ -8,19 +8,19 @@
       "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
       "start_line": 1,
       "start_column": 0,
-      "end_line": 17,
+      "end_line": 21,
       "end_column": 10,
       "start_byte": 0,
-      "end_byte": 610,
+      "end_byte": 762,
       "body_span": {
         "start_line": 1,
         "start_column": 33,
-        "end_line": 17,
+        "end_line": 21,
         "end_column": 0,
         "start_byte": 33,
-        "end_byte": 600
+        "end_byte": 752
       },
-      "body_hash": "730547f9daff994ea4b7243d7cb80ba8",
+      "body_hash": "0fe1701c0098f6b1ef5478a61a393d17",
       "signature": "<Project Sdk=\"Microsoft.NET.Sdk\">",
       "doc_comment": null,
       "visibility": "Public",
@@ -176,6 +176,22 @@
     },
     {
       "from_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "callee_name": "../Server/Contracts.cs",
+      "kind": "imports",
+      "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+      "line_number": 18,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "callee_name": "../Shared/Card.razor",
+      "kind": "imports",
+      "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+      "line_number": 19,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
       "callee_name": "../build/Common.targets",
       "kind": "imports",
       "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
@@ -207,6 +223,44 @@
         "receiver": null,
         "namespace_path": [],
         "import_context": "../Core/Core.csproj"
+      },
+      "caller_scope_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "span": null
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+        "callee_name": "../Server/Contracts.cs",
+        "kind": "imports",
+        "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+        "line_number": 18,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "../Server/Contracts.cs",
+        "terminal_name": "Contracts.cs",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": "../Server/Contracts.cs"
+      },
+      "caller_scope_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "span": null
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+        "callee_name": "../Shared/Card.razor",
+        "kind": "imports",
+        "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+        "line_number": 19,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "../Shared/Card.razor",
+        "terminal_name": "Card.razor",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": "../Shared/Card.razor"
       },
       "caller_scope_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
       "span": null
@@ -361,14 +415,14 @@
       "containing_key": null,
       "start_line": 1,
       "start_column": 0,
-      "end_line": 18,
+      "end_line": 22,
       "end_column": 0,
       "start_byte": 0,
-      "end_byte": 611,
+      "end_byte": 763,
       "confidence": "1.000",
       "metadata": {
         "dialect": "xml",
-        "element_count": 13,
+        "element_count": 16,
         "has_xml_declaration": false,
         "max_depth": 3,
         "namespace_count": 0,
@@ -423,6 +477,22 @@
   "complexity_metrics": [],
   "literals": [
     {
+      "literal_text": "../Shared/Card.razor",
+      "kind": "other",
+      "carrier": "RazorComponent.include",
+      "arg_position": 0,
+      "language": "xml",
+      "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+      "start_line": 19,
+      "start_column": 28,
+      "end_line": 19,
+      "end_column": 50,
+      "start_byte": 711,
+      "end_byte": 733,
+      "containing_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "confidence": "1.000"
+    },
+    {
       "literal_text": "..\\Core\\Core.csproj",
       "kind": "other",
       "carrier": "ProjectReference.include",
@@ -435,6 +505,22 @@
       "end_column": 51,
       "start_byte": 247,
       "end_byte": 268,
+      "containing_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "confidence": "1.000"
+    },
+    {
+      "literal_text": "..\\Server\\Contracts.cs",
+      "kind": "other",
+      "carrier": "Compile.include",
+      "arg_position": 0,
+      "language": "xml",
+      "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+      "start_line": 18,
+      "start_column": 21,
+      "end_line": 18,
+      "end_column": 45,
+      "start_byte": 635,
+      "end_byte": 659,
       "containing_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
       "confidence": "1.000"
     },
@@ -516,6 +602,22 @@
       "start_byte": 543,
       "end_byte": 559,
       "containing_key": "fixtures/extraction/xml/msbuild/App.csproj:ComputeVersion:15:2",
+      "confidence": "1.000"
+    },
+    {
+      "literal_text": "Contracts.cs",
+      "kind": "other",
+      "carrier": "Compile.link",
+      "arg_position": 0,
+      "language": "xml",
+      "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+      "start_line": 18,
+      "start_column": 51,
+      "end_line": 18,
+      "end_column": 65,
+      "start_byte": 665,
+      "end_byte": 679,
+      "containing_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
       "confidence": "1.000"
     },
     {
@@ -640,6 +742,45 @@
       "end_column": 43,
       "start_byte": 305,
       "end_byte": 330,
+      "metadata": null
+    },
+    {
+      "kind": "string_literal",
+      "language": "xml",
+      "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+      "containing_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "start_line": 18,
+      "start_column": 21,
+      "end_line": 18,
+      "end_column": 45,
+      "start_byte": 635,
+      "end_byte": 659,
+      "metadata": null
+    },
+    {
+      "kind": "string_literal",
+      "language": "xml",
+      "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+      "containing_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "start_line": 18,
+      "start_column": 51,
+      "end_line": 18,
+      "end_column": 65,
+      "start_byte": 665,
+      "end_byte": 679,
+      "metadata": null
+    },
+    {
+      "kind": "string_literal",
+      "language": "xml",
+      "file_path": "fixtures/extraction/xml/msbuild/App.csproj",
+      "containing_key": "fixtures/extraction/xml/msbuild/App.csproj:App:1:0",
+      "start_line": 19,
+      "start_column": 28,
+      "end_line": 19,
+      "end_column": 50,
+      "start_byte": 711,
+      "end_byte": 733,
       "metadata": null
     },
     {

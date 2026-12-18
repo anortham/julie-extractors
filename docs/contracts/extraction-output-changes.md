@@ -84,6 +84,22 @@ artifacts and both dumps for inspection), `--max-diff-rows <n>`.
 In CI, the `Extractor Compatibility` job downloads the latest published release for
 `x86_64-unknown-linux-gnu` and runs the same command.
 
+## Unreleased
+
+classification: compatible
+
+`msbuild-source-includes-v1` adds pending imports for explicitly included
+MSBuild source files, including linked C# files and Razor components. The
+target is the source path, with forward slashes.
+
+The F# grammar moves from 0.3.0 to 0.3.13. Typed parameters in tuple patterns
+now retain their type annotations in symbol signatures and spans. A unit of
+measure declaration ends at its name instead of including trailing blank lines.
+
+The SQLite schema stays at 8 and the extraction contract stays at 4.
+Rescan existing artifacts with
+`--force` to refresh the capability fingerprint and include these references.
+
 ## 3.12.1
 
 classification: compatible

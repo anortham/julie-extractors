@@ -221,9 +221,9 @@ forms (`Expecto/Progress.fs` and `Expecto.Tests/Tests.fs`).
 
 ## Grammar freshness
 
-`tree-sitter-fsharp` is pinned exactly to version `0.3.0` from crates.io in
+`tree-sitter-fsharp` is pinned exactly to version `0.3.13` from crates.io in
 `Cargo.lock` (checksum
-`054fba748f8bf3604fc14191b4e7da66d1b887de0e285e32cf6dbd2a3db3fc42`). Run:
+`248fccdffd6f029b4932cf2c619b0a40ccaeab3c32764c237316a717c0c72aa2`). Run:
 
 ```bash
 node scripts/grammar-freshness-report.mjs --format json

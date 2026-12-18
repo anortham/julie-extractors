@@ -408,6 +408,21 @@ pub(crate) fn file_references<'tree>(
             continue;
         };
         match (dialect, tag) {
+            (BuildDialect::MsBuild, "Compile" | "RazorComponent" | "RazorGenerate")
+                if parent_element(element).and_then(|parent| local_tag(content, parent))
+                    == Some("ItemGroup") =>
+            {
+                if let Some((_, include)) = attribute(content, element, "Include") {
+                    for path in include.split(';').map(str::trim) {
+                        if !path.contains(['*', '?'])
+                            && !path.contains("@(")
+                            && !path.contains("%(")
+                        {
+                            push(element, path.to_string(), "source");
+                        }
+                    }
+                }
+            }
             (BuildDialect::MsBuild, "ProjectReference") => {
                 if let Some((_, path)) = attribute(content, element, "Include") {
                     push(element, path, "project_reference");

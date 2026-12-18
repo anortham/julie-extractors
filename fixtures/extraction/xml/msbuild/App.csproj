@@ -14,4 +14,8 @@
   </Target>
   <Target Name="ComputeVersion" />
   <Target Name="WriteVersionFile" />
+  <ItemGroup>
+    <Compile Include="..\Server\Contracts.cs" Link="Contracts.cs" />
+    <RazorComponent Include="../Shared/Card.razor" />
+  </ItemGroup>
 </Project>

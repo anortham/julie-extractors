@@ -212,6 +212,36 @@ fn msbuild_dependencies_properties_and_file_references() {
 }
 
 #[test]
+fn msbuild_tracks_explicit_source_paths_instead_of_virtual_link_names() {
+    let results = extract(
+        "Client.csproj",
+        r#"<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <ItemGroup>
+    <Compile Include="..\Server\Contracts.cs; Shared.cs" Link="Contracts.cs" />
+    <RazorComponent Include="../Shared/Card.razor" />
+    <Compile Include="**/*.cs;File?.cs;$(Generated)/Client.cs;@(Sources);%(Identity)" />
+    <Compile Update="Existing.cs" />
+    <Compile Remove="Removed.cs" />
+    <RazorGenerate Include="Views/Index.cshtml" />
+  </ItemGroup>
+  <Target Name="Build">
+    <Compile Include="TaskArgument.cs" />
+  </Target>
+</Project>"#,
+    );
+
+    assert_eq!(
+        pending_paths(&results),
+        BTreeSet::from([
+            "../Server/Contracts.cs".to_string(),
+            "Shared.cs".to_string(),
+            "Views/Index.cshtml".to_string(),
+            "../Shared/Card.razor".to_string(),
+        ])
+    );
+}
+
+#[test]
 fn slnx_folders_are_symbols_and_projects_are_pending_references() {
     let source = r#"<Solution>
   <Folder Name="/src/">
