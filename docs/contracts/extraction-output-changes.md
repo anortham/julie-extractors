@@ -84,7 +84,7 @@ artifacts and both dumps for inspection), `--max-diff-rows <n>`.
 In CI, the `Extractor Compatibility` job downloads the latest published release for
 `x86_64-unknown-linux-gnu` and runs the same command.
 
-## Unreleased
+## 3.13.0
 
 classification: compatible
 
