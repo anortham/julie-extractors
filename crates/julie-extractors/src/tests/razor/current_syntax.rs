@@ -53,6 +53,22 @@ fn current_razor_syntax_valid_cases_have_no_parse_diagnostics() {
             "indexed component reference and binding",
             "<Grid @ref=refs[key] @bind-Value=filter.Operator TabIndex=-1 />",
         ),
+        (
+            "single namespace and terminated injection",
+            "@namespace App\n@inject IService Service;\n@using App.Services",
+        ),
+        (
+            "custom event with modifier",
+            r#"<button @onkeydown.custom:preventDefault="@Prevent">Go</button>"#,
+        ),
+        (
+            "predefined type followed by a bound parameter",
+            r#"<Grid TValue="@object" Value="@item" />"#,
+        ),
+        (
+            "conditional initializer",
+            "@{ string value =\n#if A || B\n Helper.Get();\n#endif\n}\n@value",
+        ),
         ("bare page", "@page\n<h1>Page</h1>"),
         (
             "template",

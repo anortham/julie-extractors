@@ -96,6 +96,7 @@ fn test_public_contract_version_marks_current_fact_families() {
         "msbuild-source-includes-v1",
         "razor-unquoted-bindings-v1",
         "razor-blazor-syntax-v1",
+        "razor-aspnetcore-v1",
     ] {
         assert!(
             version.contains(marker),

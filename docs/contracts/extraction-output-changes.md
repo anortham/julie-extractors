@@ -88,7 +88,13 @@ In CI, the `Extractor Compatibility` job downloads the latest published release 
 
 classification: compatible
 
-`razor-blazor-syntax-v1` pins the Razor grammar at `4ce64fd`. Generic base
+`razor-aspnetcore-v1` pins the Razor grammar at `c1a8585`. Razor sections,
+conditional initializers, directives and mixed attributes can now yield
+references where parsing previously failed. Implicit expressions stop before
+sentence punctuation and URL query strings. Literal form names no longer
+produce C# references.
+
+`razor-blazor-syntax-v1` introduced the Razor grammar at `4ce64fd`. Generic base
 types, inline templates and indexed bindings now parse in more components.
 In mixed HTML attributes, a URL suffix after an implicit call stays literal.
 This shortens expression spans, removes spurious variable references and
