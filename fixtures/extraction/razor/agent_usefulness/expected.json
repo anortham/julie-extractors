@@ -147,7 +147,7 @@
         "start_byte": 0,
         "end_byte": 605
       },
-      "body_hash": "1b7ae504f2926fc02d636babd7114ba9",
+      "body_hash": "412e28447b5ee87cdc26ee94e36bdbaf",
       "signature": "component source",
       "doc_comment": null,
       "visibility": "Public",
@@ -651,44 +651,6 @@
       "metadata": {
         "access": "read"
       }
-    },
-    {
-      "key": "fixtures/extraction/razor/agent_usefulness/source.razor:start:variable_ref:2:43",
-      "name": "start",
-      "kind": "variable_ref",
-      "language": "razor",
-      "file_path": "fixtures/extraction/razor/agent_usefulness/source.razor",
-      "start_line": 2,
-      "start_column": 43,
-      "end_line": 2,
-      "end_column": 48,
-      "start_byte": 85,
-      "end_byte": 90,
-      "containing_key": "fixtures/extraction/razor/agent_usefulness/source.razor:source:1:0",
-      "target_key": null,
-      "confidence": "1.000",
-      "metadata": {
-        "access": "read"
-      }
-    },
-    {
-      "key": "fixtures/extraction/razor/agent_usefulness/source.razor:tests:variable_ref:2:37",
-      "name": "tests",
-      "kind": "variable_ref",
-      "language": "razor",
-      "file_path": "fixtures/extraction/razor/agent_usefulness/source.razor",
-      "start_line": 2,
-      "start_column": 37,
-      "end_line": 2,
-      "end_column": 42,
-      "start_byte": 79,
-      "end_byte": 84,
-      "containing_key": "fixtures/extraction/razor/agent_usefulness/source.razor:source:1:0",
-      "target_key": null,
-      "confidence": "1.000",
-      "metadata": {
-        "access": "read"
-      }
     }
   ],
   "types": [
@@ -1025,12 +987,12 @@
       "start_line": 2,
       "start_column": 28,
       "end_line": 2,
-      "end_column": 48,
+      "end_column": 36,
       "start_byte": 70,
-      "end_byte": 90,
+      "end_byte": 78,
       "confidence": "1.000",
       "metadata": {
-        "expression": "Esc(Id)/tests/start",
+        "expression": "Esc(Id)",
         "framework": "razor",
         "implicit": true,
         "pattern_version": 1,

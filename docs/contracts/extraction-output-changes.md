@@ -88,7 +88,13 @@ In CI, the `Extractor Compatibility` job downloads the latest published release 
 
 classification: compatible
 
-`razor-unquoted-bindings-v1` uses the Razor grammar at `f41a1b0`. Unquoted
+`razor-blazor-syntax-v1` pins the Razor grammar at `4ce64fd`. Generic base
+types, inline templates and indexed bindings now parse in more components.
+In mixed HTML attributes, a URL suffix after an implicit call stays literal.
+This shortens expression spans, removes spurious variable references and
+can change the enclosing component's body hash.
+
+`razor-unquoted-bindings-v1` introduced the Razor grammar at `f41a1b0`. Unquoted
 component, directive and HTML attribute expressions can now produce separate
 references for adjacent bindings. Methods returning inline render fragments
 also parse without losing the surrounding declarations.

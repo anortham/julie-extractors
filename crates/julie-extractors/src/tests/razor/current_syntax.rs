@@ -41,6 +41,18 @@ fn current_razor_syntax_valid_cases_have_no_parse_diagnostics() {
             "explicit component attribute",
             r#"<ParameterChild Title="Set by @(panelData.Title)" />"#,
         ),
+        (
+            "generic grid with nested type checks",
+            r#"@inherits Base<TItem>
+@if (visible) {
+    var label = item is Column<TItem> ? "col" : item is Row<TItem> ? "row" : "other";
+    <span>@label</span>
+}"#,
+        ),
+        (
+            "indexed component reference and binding",
+            "<Grid @ref=refs[key] @bind-Value=filter.Operator TabIndex=-1 />",
+        ),
         ("bare page", "@page\n<h1>Page</h1>"),
         (
             "template",

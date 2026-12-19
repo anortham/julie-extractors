@@ -1277,7 +1277,7 @@ dependencies = [
 [[package]]
 name = "tree-sitter-razor"
 version = "0.1.1"
-source = "git+https://github.com/anortham/tree-sitter-razor?rev=f41a1b036dc4a0befc76409459bdd99539bec2be#f41a1b036dc4a0befc76409459bdd99539bec2be"
+source = "git+https://github.com/anortham/tree-sitter-razor?rev=4ce64fdbd009147267f9c67a8a9805e45bbdf20e#4ce64fdbd009147267f9c67a8a9805e45bbdf20e"
 dependencies = [
  "cc",
  "tree-sitter-language",
