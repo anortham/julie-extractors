@@ -570,18 +570,14 @@ fn is_type_node(node: Node) -> bool {
 }
 
 fn is_value_read(node: Node, source: &str) -> bool {
-    if in_declaration_name(node)
+    !(in_declaration_name(node)
         || in_import(node)
         || is_type_node(node)
         || calls::is_within_callee(node, source)
         || in_member_path(node)
         || is_dot_field(node)
         || in_pattern(node)
-        || in_attribute(node)
-    {
-        return false;
-    }
-    true
+        || in_attribute(node))
 }
 
 fn in_declaration_name(node: Node) -> bool {
