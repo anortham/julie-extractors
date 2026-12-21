@@ -84,6 +84,44 @@ artifacts and both dumps for inspection), `--max-diff-rows <n>`.
 In CI, the `Extractor Compatibility` job downloads the latest published release for
 `x86_64-unknown-linux-gnu` and runs the same command.
 
+## 3.14.0
+
+classification: incompatible
+
+The SQLite schema advances from 8 to 9 (`docs/contracts/sqlite-schema-v9.md`).
+Report schema 3, extraction contract 4, extraction identity epoch 10, and
+`EXTRACTION_CONTRACT_VERSION` are unchanged. Extracted fact rows across all 14
+fact tables (`symbols`, `symbol_annotations`, `reference_sites`, `identifiers`,
+`relationships`, `pending_relationships`, `type_facts`, `type_argument_usages`,
+`type_arguments`, `literals`, `source_regions`, `structural_facts`,
+`complexity_metrics`, and `parse_diagnostics`) are identical to 3.13.0.
+
+Schema v9 changes the SQLite catalog as follows:
+
+- Adds `file_row_counts`, a materialized per-file fact count summary table
+  maintained atomically on writes so `info`, `scan`, `update`, and `delete`
+  compute totals and per-file attribution without scanning fact tables. It is
+  excluded from `counts.totals` in JSON reports.
+- Replaces inline `TEXT PRIMARY KEY` declarations on the five high-volume
+  FK-parent tables (`symbols`, `reference_sites`, `identifiers`,
+  `type_argument_usages`, `type_arguments`) with `TEXT NOT NULL` plus explicit
+  `UNIQUE` indexes (`idx_*_pk`) built after bulk inserts.
+- Replaces inline `TEXT PRIMARY KEY` declarations on the nine pure leaf fact
+  tables (`symbol_annotations`, `relationships`, `pending_relationships`,
+  `type_facts`, `literals`, `source_regions`, `structural_facts`,
+  `complexity_metrics`, `parse_diagnostics`) with implicit `rowid` primary keys
+  while retaining their deterministic `*_id TEXT NOT NULL` columns.
+- Retires four redundant or unused indexes (`idx_files_path` and the three
+  `*_export_order` indexes) while keeping every lookup and mutable foreign-key
+  child index.
+
+A schema 8 artifact still opens for read unless `--strict-schema` is passed.
+Writes into a schema 8 artifact, including `scan --force`, report
+`schema_migration_required` (exit code `3`) without changing rows. Re-extract
+existing artifacts into a new database path with
+`julie-extract scan --root <project> --db <new-v9.db>`, then close readers
+before replacing the old file.
+
 ## 3.13.0
 
 classification: compatible

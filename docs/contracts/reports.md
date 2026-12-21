@@ -30,9 +30,9 @@ part of this contract.
     "db_path": "/tmp/code.sqlite",
     "root_path": "/repo",
     "artifact_id": "artifact-0123456789abcdef0123456789abcdef",
-    "schema_version": 8,
+    "schema_version": 9,
     "extract_contract_version": 4,
-    "sqlite_schema_version": 8,
+    "sqlite_schema_version": 9,
     "hash_algorithm": "blake3",
     "parser_inventory_fingerprint": "sha256:...",
     "capability_snapshot_fingerprint": "sha256:...",
@@ -40,7 +40,7 @@ part of this contract.
   },
   "tool": {
     "binary_name": "julie-extract",
-    "binary_version": "3.13.0"
+    "binary_version": "3.14.0"
   },
   "revision": {
     "latest_revision_id": 7,
@@ -337,9 +337,10 @@ fresh aggregates after deltas should read the artifact or run a full scan.
 `status`, `version`, `last_full_revision`, `counts`, `gated_languages`, and
 `failed` are pass-derived and always present.
 
-`counts.rows_written` and `counts.totals` are exhaustive for SQLite schema v8
-row domains. Commands must emit every key with `0` when that row kind is not
-written or not present.
+`counts.rows_written` and `counts.totals` are exhaustive for the 22 public
+SQLite schema v9 fact and metadata domains (the internal materialized
+`file_row_counts` summary table is intentionally excluded). Commands must emit
+every key with `0` when that row kind is not written or not present.
 
 ## Rebind Section
 
