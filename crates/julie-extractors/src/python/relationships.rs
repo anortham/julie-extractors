@@ -1,8 +1,8 @@
 /// Relationship extraction
 /// Handles inheritance relationships and function call relationships
 use super::super::base::{
-    LocalTargetResolution, Relationship, RelationshipKind, ScopedSymbolIndex, Symbol, SymbolKind,
-    UnresolvedTarget,
+    ContainingSymbolIndex, LocalTargetResolution, Relationship, RelationshipKind,
+    ScopedSymbolIndex, Symbol, SymbolKind, UnresolvedTarget,
 };
 use super::{PythonExtractor, helpers};
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
@@ -17,6 +17,7 @@ pub(crate) fn extract_relationships(
     let mut relationships = Vec::new();
 
     let symbol_index = ScopedSymbolIndex::new(symbols);
+    let containing_symbols = extractor.base().containing_symbol_index(symbols);
 
     // Recursively visit all nodes to extract relationships
     visit_node_for_relationships(
@@ -24,6 +25,7 @@ pub(crate) fn extract_relationships(
         tree.root_node(),
         symbols,
         &symbol_index,
+        &containing_symbols,
         &mut relationships,
         0,
     );
@@ -37,6 +39,7 @@ fn visit_node_for_relationships(
     node: Node,
     symbols: &[Symbol],
     symbol_index: &ScopedSymbolIndex<'_>,
+    containing_symbols: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
     depth: u32,
 ) {
@@ -49,7 +52,14 @@ fn visit_node_for_relationships(
             extract_class_relationships(extractor, node, symbol_index, relationships);
         }
         "call" => {
-            extract_call_relationships(extractor, node, symbols, symbol_index, relationships);
+            extract_call_relationships(
+                extractor,
+                node,
+                symbols,
+                symbol_index,
+                containing_symbols,
+                relationships,
+            );
         }
         _ => {}
     }
@@ -65,6 +75,7 @@ fn visit_node_for_relationships(
             child,
             symbols,
             symbol_index,
+            containing_symbols,
             relationships,
             child_depth,
         );
@@ -177,6 +188,7 @@ fn extract_call_relationships(
     node: Node,
     symbols: &[Symbol],
     symbol_index: &ScopedSymbolIndex<'_>,
+    containing_symbols: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     let Some(function_node) = node.child_by_field_name("function") else {
@@ -197,7 +209,7 @@ fn extract_call_relationships(
         return;
     }
     let anchor = helpers::decorated_definition_name(&node).unwrap_or(node);
-    let Some(caller_symbol) = extractor.base().find_containing_symbol(&anchor, symbols) else {
+    let Some(caller_symbol) = containing_symbols.find(anchor) else {
         return;
     };
     let super_call = function_node

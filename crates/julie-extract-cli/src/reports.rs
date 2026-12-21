@@ -230,6 +230,12 @@ pub(crate) fn write_error_outcome_with_profile(
             format!("artifact write rolled back: {table} rows reference missing {parent} rows"),
             json!({"table": table, "parent": parent}),
         ),
+        ArtifactWriteError::StreamAborted { reason } => (
+            1,
+            ReportCode::InternalError,
+            format!("artifact write rolled back: {reason}"),
+            json!({"reason": reason}),
+        ),
         ArtifactWriteError::SpoolMissingSnapshotPaths {
             spooled_paths,
             snapshot_paths,

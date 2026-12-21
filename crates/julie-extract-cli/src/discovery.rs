@@ -166,6 +166,7 @@ pub struct DiscoveryError {
 }
 
 impl DiscoveryPolicy {
+    #[cfg(test)]
     pub fn build(
         root: &Path,
         db_path: &Path,
@@ -195,6 +196,45 @@ impl DiscoveryPolicy {
             db_path: db_path.to_path_buf(),
             db_sidecars: sqlite_sidecar_paths(db_path),
             exclusions,
+            caller_matcher,
+            scopes,
+            warnings,
+        })
+    }
+
+    /// Build a policy scoped to a single target file under `root`.
+    ///
+    /// Loads only the ancestor ignore files along the directory chain from `root`
+    /// to `target_absolute_path.parent()` instead of walking the entire repository
+    /// tree. Produces the exact same [`Self::select_file`] decision as
+    /// [`Self::build`] for that file in O(path depth) directory probes.
+    pub fn build_for_file(
+        root: &Path,
+        db_path: &Path,
+        ignore_files: &[PathBuf],
+        target_absolute_path: &Path,
+    ) -> Result<Self, PathPolicyError> {
+        let caller_matcher = build_caller_matcher(root, ignore_files)?;
+        let mut scopes = Vec::new();
+        let mut warnings = Vec::new();
+        for dir in ancestor_ignore_scopes(root) {
+            let files = [dir.join(".gitignore")];
+            add_dir_scope(&dir, &files, root, &mut scopes, &mut warnings);
+        }
+        let root_files = [root.join(".gitignore"), root.join(".julieignore")];
+        add_dir_scope(root, &root_files, root, &mut scopes, &mut warnings);
+        collect_ancestor_chain_scopes(
+            root,
+            target_absolute_path,
+            &caller_matcher,
+            &mut scopes,
+            &mut warnings,
+        );
+        Ok(Self {
+            root: root.to_path_buf(),
+            db_path: db_path.to_path_buf(),
+            db_sidecars: sqlite_sidecar_paths(db_path),
+            exclusions: DiscoveryExclusions::default(),
             caller_matcher,
             scopes,
             warnings,
@@ -544,6 +584,47 @@ fn add_dir_scope(
     match builder.build() {
         Ok(matcher) => scopes.push((dir.to_path_buf(), matcher)),
         Err(error) => warnings.push(ignore_file_warning(root, dir, &error)),
+    }
+}
+
+/// Walk only the ancestor directories between `root` and `target`'s parent,
+/// applying the exact same hard-exclude and ignore-pruning rules as
+/// [`collect_nested_scopes`].
+fn collect_ancestor_chain_scopes(
+    root: &Path,
+    target_absolute_path: &Path,
+    caller_matcher: &Gitignore,
+    scopes: &mut Vec<(PathBuf, Gitignore)>,
+    warnings: &mut Vec<DiscoveryError>,
+) {
+    let Some(parent) = target_absolute_path.parent() else {
+        return;
+    };
+    let Ok(relative_parent) = parent.strip_prefix(root) else {
+        return;
+    };
+    let mut current = root.to_path_buf();
+    let mut relative = String::new();
+    for component in relative_parent.components() {
+        let std::path::Component::Normal(segment) = component else {
+            continue;
+        };
+        let Some(name) = segment.to_str() else {
+            return;
+        };
+        if HARD_EXCLUDE_DIRS.contains(&name) {
+            return;
+        }
+        current.push(segment);
+        if !relative.is_empty() {
+            relative.push('/');
+        }
+        relative.push_str(name);
+        if decide_ignored(caller_matcher, scopes, root, &relative, true) == Some(true) {
+            return;
+        }
+        let files = [current.join(".gitignore"), current.join(".julieignore")];
+        add_dir_scope(&current, &files, root, scopes, warnings);
     }
 }
 
@@ -1983,6 +2064,36 @@ mod tests {
         assert_eq!(supported.language, "rust");
         let into_target: FileTarget = supported.into();
         assert_eq!(into_target, target);
+    }
+
+    #[test]
+    fn build_for_file_matches_full_build_without_loading_unrelated_sibling_scopes() {
+        let fixture = DiscoveryFixture::new();
+        fixture.write(".gitignore", "*.tmp\n");
+        fixture.write("src/nested/.gitignore", "ignored.rs\n!kept.rs\n");
+        fixture.write("unrelated/deep/.gitignore", "*.rs\n");
+        let kept = fixture.write("src/nested/kept.rs", "fn kept() {}\n");
+        let ignored = fixture.write("src/nested/ignored.rs", "fn ignored() {}\n");
+        let outside = fixture.write("src/other.rs", "fn other() {}\n");
+
+        let full = fixture.policy();
+        for target in [&kept, &ignored, &outside] {
+            let scoped = DiscoveryPolicy::build_for_file(
+                fixture.root(),
+                &fixture.root().join("artifact.sqlite"),
+                &[],
+                &target.absolute_path,
+            )
+            .unwrap();
+            assert_eq!(scoped.select_file(target), full.select_file(target));
+            assert!(
+                scoped
+                    .scopes
+                    .iter()
+                    .all(|(dir, _)| !dir.ends_with("unrelated/deep")),
+                "build_for_file must not walk unrelated sibling directories"
+            );
+        }
     }
 
     #[test]

@@ -1,8 +1,14 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashSet;
+#[cfg(test)]
+use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use std::string::FromUtf8Error;
+#[cfg(test)]
 use std::sync::{LazyLock, RwLock};
+#[cfg(test)]
 use std::time::SystemTime;
 
 use julie_extract_artifact::model::{
@@ -89,21 +95,14 @@ enum SourceDecodeError {
     },
 }
 
-pub(crate) fn extract_artifact_file(
-    root: &Path,
-    target: &FileTarget,
-    language: String,
-    indexed_at: String,
-    level: ExtractionLevel,
-) -> Result<ArtifactFile, ExtractFileError> {
-    let snapshot = read_source_snapshot(target)?;
-    extract_artifact_file_from_snapshot_at(root, target, language, indexed_at, snapshot, level)
-}
-
+#[cfg(test)]
 const MAX_SNAPSHOT_CACHE_BYTES: usize = 64 * 1024 * 1024;
+#[cfg(test)]
 const MAX_SINGLE_CACHED_FILE_BYTES: usize = 16 * 1024 * 1024;
+#[cfg(test)]
 const MAX_SNAPSHOT_CACHE_ENTRIES: usize = 16_384;
 
+#[cfg(test)]
 struct CachedSnapshotEntry {
     snapshot: SourceSnapshot,
     mtime: Option<SystemTime>,
@@ -111,6 +110,7 @@ struct CachedSnapshotEntry {
     generation: u64,
 }
 
+#[cfg(test)]
 struct SnapshotCache {
     entries: HashMap<PathBuf, CachedSnapshotEntry>,
     order: VecDeque<(PathBuf, u64)>,
@@ -118,6 +118,7 @@ struct SnapshotCache {
     next_generation: u64,
 }
 
+#[cfg(test)]
 impl SnapshotCache {
     fn new() -> Self {
         Self {
@@ -181,9 +182,11 @@ impl SnapshotCache {
     }
 }
 
+#[cfg(test)]
 static SNAPSHOT_CACHE: LazyLock<RwLock<SnapshotCache>> =
     LazyLock::new(|| RwLock::new(SnapshotCache::new()));
 
+#[cfg(test)]
 pub(crate) fn cache_snapshot(
     path: &Path,
     snapshot: SourceSnapshot,
@@ -195,6 +198,7 @@ pub(crate) fn cache_snapshot(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn get_cached_snapshot_if_fresh(path: &Path) -> Option<SourceSnapshot> {
     let (snapshot, mtime, size) = {
         let cache = SNAPSHOT_CACHE.read().ok()?;
@@ -228,6 +232,7 @@ pub(crate) fn source_snapshot_from_bytes(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn read_source_snapshot(
     target: &FileTarget,
 ) -> Result<SourceSnapshot, ExtractFileError> {
@@ -261,6 +266,7 @@ pub(crate) fn read_source_snapshot_uncached(
 }
 
 pub(crate) fn read_source_identity(target: &FileTarget) -> Result<(String, u64), ExtractFileError> {
+    #[cfg(test)]
     if let Some(snapshot) = get_cached_snapshot_if_fresh(&target.absolute_path) {
         return Ok((snapshot.content_hash, snapshot.content_bytes as u64));
     }
@@ -580,21 +586,17 @@ fn map_results(
             is_test: metadata_flag(&symbol.metadata, "is_test"),
             test_container: metadata_flag(&symbol.metadata, "test_container"),
             test_lifecycle: metadata_flag(&symbol.metadata, "test_lifecycle"),
-            metadata_json: optional_json(&symbol.metadata, target)?,
+            metadata_json: optional_metadata_json(&symbol.metadata, target)?,
         });
 
         for (index, annotation) in symbol.annotations.iter().enumerate() {
-            let index = index.to_string();
+            let mut hasher = blake3::Hasher::new();
+            hash_str_part(&mut hasher, symbol.id.as_str());
+            hash_u32_part(&mut hasher, index as u32);
+            hash_str_part(&mut hasher, annotation.annotation_key.as_str());
+            hash_str_part(&mut hasher, annotation.raw_text.as_deref().unwrap_or(""));
             symbol_annotations.push(ArtifactSymbolAnnotation {
-                annotation_id: stable_id(
-                    "symbol_annotation",
-                    [
-                        symbol.id.as_str(),
-                        index.as_str(),
-                        annotation.annotation_key.as_str(),
-                        annotation.raw_text.as_deref().unwrap_or(""),
-                    ],
-                ),
+                annotation_id: finish_stable_id("symbol_annotation", hasher),
                 symbol_id: symbol.id.clone(),
                 annotation: annotation.annotation.clone(),
                 annotation_key: annotation.annotation_key.clone(),
@@ -677,11 +679,48 @@ fn map_results(
     })
 }
 
-fn dedupe_by_id<T>(rows: Vec<T>, mut key: impl FnMut(&T) -> &str) -> Vec<T> {
-    let mut seen = HashSet::new();
-    rows.into_iter()
-        .filter(|row| seen.insert(key(row).to_string()))
-        .collect()
+#[derive(Default)]
+struct FastIdHasher(u64);
+
+impl std::hash::Hasher for FastIdHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        const K: u64 = 0x517c_c1b7_2722_0a95;
+        let mut h = self.0;
+        let (chunks, remainder) = bytes.as_chunks::<8>();
+        for &chunk in chunks {
+            let word = u64::from_ne_bytes(chunk);
+            h = (h.rotate_left(5) ^ word).wrapping_mul(K);
+        }
+        for &byte in remainder {
+            h = (h.rotate_left(5) ^ u64::from(byte)).wrapping_mul(K);
+        }
+        self.0 = h;
+    }
+}
+
+fn dedupe_by_id<T>(mut rows: Vec<T>, key: impl Fn(&T) -> &str) -> Vec<T> {
+    if rows.len() <= 1 {
+        return rows;
+    }
+    let keep: Vec<bool> = {
+        let mut seen = HashSet::with_capacity_and_hasher(
+            rows.len(),
+            std::hash::BuildHasherDefault::<FastIdHasher>::default(),
+        );
+        rows.iter().map(|row| seen.insert(key(row))).collect()
+    };
+    if keep.iter().all(|&k| k) {
+        return rows;
+    }
+    let mut keep_iter = keep.into_iter();
+    rows.retain(|_| keep_iter.next().unwrap_or(false));
+    rows
 }
 
 fn map_identifiers(
@@ -693,23 +732,7 @@ fn map_identifiers(
         .identifiers
         .iter()
         .map(|identifier| {
-            let mut metadata = serde_json::Map::new();
-            if let Some(receiver_type) = identifier.receiver_type.as_ref() {
-                metadata.insert(
-                    "receiver_type".to_string(),
-                    serde_json::Value::String(receiver_type.clone()),
-                );
-            }
-            for (key, value) in identifier.metadata.iter().flatten() {
-                metadata.insert(key.clone(), value.clone());
-            }
-            if metadata
-                .get("receiver")
-                .is_some_and(serde_json::Value::is_null)
-            {
-                metadata.remove("receiver");
-                metadata.remove("receiver_qualifier");
-            }
+            let metadata_json = identifier_metadata_json(identifier, target)?;
             Ok(ArtifactIdentifier {
                 identifier_id: identifier.id.clone(),
                 reference_site_id: exact_reference_site_id(
@@ -730,11 +753,102 @@ fn map_identifiers(
                 site_provenance: ReferenceSiteProvenance::TargetToken,
                 confidence: f64::from(identifier.confidence),
                 code_context: None,
-                metadata_json: (!metadata.is_empty())
-                    .then(|| serde_json::Value::Object(metadata).to_string()),
+                metadata_json,
             })
         })
-        .collect::<Result<Vec<_>, _>>()
+        .collect()
+}
+
+fn identifier_metadata_json(
+    identifier: &julie_extractors::Identifier,
+    target: &FileTarget,
+) -> Result<Option<String>, ExtractFileError> {
+    if identifier.receiver_type.is_none()
+        && identifier
+            .metadata
+            .as_ref()
+            .is_none_or(std::collections::HashMap::is_empty)
+    {
+        return Ok(None);
+    }
+    let drop_null_receiver = identifier
+        .metadata
+        .as_ref()
+        .and_then(|m| m.get("receiver"))
+        .is_some_and(Value::is_null);
+
+    let mut entries: Vec<(&str, IdentifierMetaVal<'_>)> = Vec::with_capacity(
+        usize::from(identifier.receiver_type.is_some())
+            + identifier
+                .metadata
+                .as_ref()
+                .map_or(0, std::collections::HashMap::len),
+    );
+    let mut has_receiver_type_override = false;
+    if let Some(meta) = identifier.metadata.as_ref() {
+        for (k, v) in meta {
+            if drop_null_receiver && (k == "receiver" || k == "receiver_qualifier") {
+                continue;
+            }
+            if k == "receiver_type" {
+                has_receiver_type_override = true;
+            }
+            entries.push((k.as_str(), IdentifierMetaVal::Json(v)));
+        }
+    }
+    if !has_receiver_type_override && let Some(rt) = identifier.receiver_type.as_deref() {
+        entries.push(("receiver_type", IdentifierMetaVal::Str(rt)));
+    }
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    entries.sort_unstable_by_key(|(k, _)| *k);
+    serde_json::to_string(&SortedEntries(&entries))
+        .map(Some)
+        .map_err(|error| serialization_error(target, error))
+}
+
+enum IdentifierMetaVal<'a> {
+    Str(&'a str),
+    Json(&'a Value),
+}
+
+impl Serialize for IdentifierMetaVal<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Str(s) => serializer.serialize_str(s),
+            Self::Json(v) => v.serialize(serializer),
+        }
+    }
+}
+
+struct SortedEntries<'a, V>(&'a [(&'a str, V)]);
+
+impl<V: Serialize> Serialize for SortedEntries<'_, V> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (k, v) in self.0 {
+            map.serialize_entry(k, v)?;
+        }
+        map.end()
+    }
+}
+
+fn optional_metadata_json(
+    value: &Option<std::collections::HashMap<String, Value>>,
+    target: &FileTarget,
+) -> Result<Option<String>, ExtractFileError> {
+    let Some(map) = value.as_ref() else {
+        return Ok(None);
+    };
+    if map.is_empty() {
+        return Ok(Some("{}".to_string()));
+    }
+    let mut entries: Vec<(&str, &Value)> = map.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    entries.sort_unstable_by_key(|(k, _)| *k);
+    serde_json::to_string(&SortedEntries(&entries))
+        .map(Some)
         .map_err(|error| serialization_error(target, error))
 }
 
@@ -751,23 +865,21 @@ fn map_relationships(
                 .span
                 .as_ref()
                 .filter(|_| relationship.reference_site_is_exact);
+            let kind_str = relationship.kind.to_string();
             let relationship_id = relationship.span.as_ref().map_or_else(
                 || relationship.id.clone(),
                 |span| {
-                    stable_id(
-                        "relationship",
-                        [
-                            relationship.from_symbol_id.clone(),
-                            relationship.to_symbol_id.clone(),
-                            relationship.kind.to_string(),
-                            span.start_line.to_string(),
-                            span.start_column.to_string(),
-                            span.end_line.to_string(),
-                            span.end_column.to_string(),
-                            span.start_byte.to_string(),
-                            span.end_byte.to_string(),
-                        ],
-                    )
+                    let mut hasher = blake3::Hasher::new();
+                    hash_str_part(&mut hasher, &relationship.from_symbol_id);
+                    hash_str_part(&mut hasher, &relationship.to_symbol_id);
+                    hash_str_part(&mut hasher, &kind_str);
+                    hash_u32_part(&mut hasher, span.start_line);
+                    hash_u32_part(&mut hasher, span.start_column);
+                    hash_u32_part(&mut hasher, span.end_line);
+                    hash_u32_part(&mut hasher, span.end_column);
+                    hash_u32_part(&mut hasher, span.start_byte);
+                    hash_u32_part(&mut hasher, span.end_byte);
+                    finish_stable_id("relationship", hasher)
                 },
             );
             Ok(ArtifactRelationship {
@@ -775,7 +887,7 @@ fn map_relationships(
                 relationship_id,
                 from_symbol_id: relationship.from_symbol_id.clone(),
                 to_symbol_id: relationship.to_symbol_id.clone(),
-                kind: relationship.kind.to_string(),
+                kind: kind_str,
                 start_line: Some(i64::from(
                     span.map_or(relationship.line_number, |span| span.start_line),
                 )),
@@ -791,7 +903,7 @@ fn map_relationships(
                     ReferenceSiteProvenance::Spanless
                 },
                 confidence: f64::from(relationship.confidence),
-                metadata_json: optional_json(&relationship.metadata, target)?,
+                metadata_json: optional_metadata_json(&relationship.metadata, target)?,
             })
         })
         .collect()
@@ -931,7 +1043,7 @@ fn map_type_facts(
                 generic_params_json: optional_json(&type_info.generic_params, target)?,
                 constraints_json: optional_json(&type_info.constraints, target)?,
                 is_inferred: type_info.is_inferred,
-                metadata_json: optional_json(&type_info.metadata, target)?,
+                metadata_json: optional_metadata_json(&type_info.metadata, target)?,
             })
         })
         .collect()
@@ -1035,7 +1147,7 @@ fn map_source_regions(
                 end_column: i64::from(region.end_column),
                 start_byte: i64::from(region.start_byte),
                 end_byte: i64::from(region.end_byte),
-                metadata_json: optional_json(&region.metadata, target)?,
+                metadata_json: optional_metadata_json(&region.metadata, target)?,
             })
         })
         .collect()
@@ -1061,7 +1173,7 @@ fn map_structural_facts(
                 start_byte: i64::from(fact.start_byte),
                 end_byte: i64::from(fact.end_byte),
                 confidence: f64::from(fact.confidence),
-                metadata_json: optional_json(&fact.metadata, target)?,
+                metadata_json: optional_metadata_json(&fact.metadata, target)?,
             })
         })
         .collect()
@@ -1091,7 +1203,7 @@ fn map_complexity_metrics(
                 end_column: i64::from(metric.end_column),
                 start_byte: i64::from(metric.start_byte),
                 end_byte: i64::from(metric.end_byte),
-                metadata_json: optional_json(&metric.metadata, target)?,
+                metadata_json: optional_metadata_json(&metric.metadata, target)?,
             })
         })
         .collect()
@@ -1184,14 +1296,11 @@ fn serialization_error(target: &FileTarget, error: serde_json::Error) -> Extract
 }
 
 fn exact_reference_site_id(file_id: &str, start_byte: u32, end_byte: u32) -> String {
-    stable_id(
-        "reference_site",
-        [
-            file_id.to_string(),
-            start_byte.to_string(),
-            end_byte.to_string(),
-        ],
-    )
+    let mut hasher = blake3::Hasher::new();
+    hash_str_part(&mut hasher, file_id);
+    hash_u32_part(&mut hasher, start_byte);
+    hash_u32_part(&mut hasher, end_byte);
+    finish_stable_id("reference_site", hasher)
 }
 
 fn reference_site_id(
@@ -1212,31 +1321,19 @@ fn pending_id(
     line_number: u32,
     span: Option<&NormalizedSpan>,
 ) -> String {
-    match span {
-        Some(span) => stable_id(
-            "pending_relationship",
-            [
-                from_symbol_id,
-                target_name,
-                kind,
-                line_number.to_string().as_str(),
-                span.start_byte.to_string().as_str(),
-                span.start_column.to_string().as_str(),
-                span.end_byte.to_string().as_str(),
-                span.end_line.to_string().as_str(),
-                span.end_column.to_string().as_str(),
-            ],
-        ),
-        None => stable_id(
-            "pending_relationship",
-            [
-                from_symbol_id,
-                target_name,
-                kind,
-                line_number.to_string().as_str(),
-            ],
-        ),
+    let mut hasher = blake3::Hasher::new();
+    hash_str_part(&mut hasher, from_symbol_id);
+    hash_str_part(&mut hasher, target_name);
+    hash_str_part(&mut hasher, kind);
+    hash_u32_part(&mut hasher, line_number);
+    if let Some(span) = span {
+        hash_u32_part(&mut hasher, span.start_byte);
+        hash_u32_part(&mut hasher, span.start_column);
+        hash_u32_part(&mut hasher, span.end_byte);
+        hash_u32_part(&mut hasher, span.end_line);
+        hash_u32_part(&mut hasher, span.end_column);
     }
+    finish_stable_id("pending_relationship", hasher)
 }
 
 fn type_argument_usage_id(usage: &TypeArgumentUsage) -> String {
@@ -1259,6 +1356,41 @@ fn line_count(content: &str) -> i64 {
     }
 }
 
+#[inline]
+fn hash_str_part(hasher: &mut blake3::Hasher, part: &str) {
+    hasher.update(part.as_bytes());
+    hasher.update(b"\x1f");
+}
+
+#[inline]
+fn hash_u32_part(hasher: &mut blake3::Hasher, mut value: u32) {
+    // Format decimal digits on the stack to avoid heap-allocating a String per integer field.
+    let mut buf = [0u8; 11];
+    let mut pos = 10;
+    buf[pos] = b'\x1f';
+    if value == 0 {
+        pos -= 1;
+        buf[pos] = b'0';
+    } else {
+        while value > 0 {
+            pos -= 1;
+            buf[pos] = b'0' + (value % 10) as u8;
+            value /= 10;
+        }
+    }
+    hasher.update(&buf[pos..]);
+}
+
+#[inline]
+fn finish_stable_id(prefix: &str, hasher: blake3::Hasher) -> String {
+    let hex = hasher.finalize().to_hex();
+    let mut out = String::with_capacity(prefix.len() + 1 + 32);
+    out.push_str(prefix);
+    out.push('-');
+    out.push_str(&hex.as_str()[..32]);
+    out
+}
+
 fn stable_id<I, S>(prefix: &str, parts: I) -> String
 where
     I: IntoIterator<Item = S>,
@@ -1266,11 +1398,9 @@ where
 {
     let mut hasher = blake3::Hasher::new();
     for part in parts {
-        hasher.update(part.as_ref().as_bytes());
-        hasher.update(b"\x1f");
+        hash_str_part(&mut hasher, part.as_ref());
     }
-    let hex = hasher.finalize().to_hex().to_string();
-    format!("{prefix}-{}", &hex[..32])
+    finish_stable_id(prefix, hasher)
 }
 
 fn decode_error(

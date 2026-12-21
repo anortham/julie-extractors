@@ -39,49 +39,143 @@ pub(super) fn extract_identifiers(
             &mut extractor.base.identifiers,
         );
     }
-    if let Some(macro_tree) = macro_receiver_tree(&extractor.base, tree) {
-        crate::base::receiver_metadata::enrich(
-            "rust",
-            &macro_tree,
-            &extractor.base.content,
-            &mut extractor.base.identifiers,
-        );
-    }
+    enrich_expression_macro_receivers(
+        &extractor.base.content,
+        tree,
+        &mut extractor.base.identifiers,
+    );
 
     extractor.get_base_mut().identifiers.clone()
 }
 
-fn macro_receiver_tree(base: &BaseExtractor, tree: &Tree) -> Option<Tree> {
-    let mut source = base.content.as_bytes().to_vec();
-    if !mask_receiver_macro_heads(base, tree.root_node(), &mut source) {
-        return None;
+fn enrich_expression_macro_receivers(source: &str, tree: &Tree, identifiers: &mut [Identifier]) {
+    let mut candidate_starts: Vec<u32> = identifiers
+        .iter()
+        .filter(|identifier| {
+            matches!(
+                identifier.kind,
+                IdentifierKind::Call | IdentifierKind::MemberAccess
+            ) && !identifier.metadata.as_ref().is_some_and(|metadata| {
+                metadata.contains_key("receiver") || metadata.contains_key("receiver_qualifier")
+            })
+        })
+        .map(|identifier| identifier.start_byte)
+        .collect();
+    if candidate_starts.is_empty() {
+        return;
+    }
+    candidate_starts.sort_unstable();
+
+    // Collect top-level non-item macro_invocation token trees that actually enclose
+    // at least one Call/MemberAccess identifier, so we re-parse only those small
+    // macro bodies instead of re-parsing the entire file per nesting level.
+    let source_bytes = source.as_bytes();
+    let mut macro_token_trees: Vec<(usize, usize)> = Vec::new();
+    let mut pending = vec![tree.root_node()];
+    while let Some(node) = pending.pop() {
+        if node.kind() == "macro_invocation" {
+            if !is_item_macro_invocation(source_bytes, node)
+                && let Some(token_tree) = node
+                    .named_children(&mut node.walk())
+                    .find(|child| child.kind() == "token_tree")
+            {
+                let start = token_tree.start_byte();
+                let end = token_tree.end_byte();
+                if start < end
+                    && end <= source_bytes.len()
+                    && range_has_candidate(&candidate_starts, start as u32, end as u32)
+                {
+                    macro_token_trees.push((start, end));
+                }
+            }
+            continue;
+        }
+        let mut cursor = node.walk();
+        pending.extend(node.children(&mut cursor));
+    }
+
+    if macro_token_trees.is_empty() {
+        return;
     }
 
     let mut parser = tree_sitter::Parser::new();
-    parser
+    if parser
         .set_language(&tree_sitter_rust::LANGUAGE.into())
-        .ok()?;
-    let mut tree = parser.parse(source.as_slice(), None)?;
-    // ponytail: opaque token trees cost one parse per depth; parse tokens directly if profiling warrants it.
-    for _ in 0..crate::tree_traversal::TREE_TRAVERSAL_DEPTH_LIMIT {
-        if !mask_receiver_macro_heads(base, tree.root_node(), &mut source) {
-            return Some(tree);
-        }
-        tree = parser.parse(source.as_slice(), None)?;
+        .is_err()
+    {
+        return;
     }
-    Some(tree)
+
+    const WRAPPER_PREFIX: &[u8] = b"fn _() { ";
+    const WRAPPER_SUFFIX: &[u8] = b"; }";
+    let mut snippet = Vec::new();
+    for (tt_start, tt_end) in macro_token_trees {
+        let Some(raw) = source.get(tt_start..tt_end) else {
+            continue;
+        };
+        snippet.clear();
+        snippet.reserve(WRAPPER_PREFIX.len() + raw.len() + WRAPPER_SUFFIX.len());
+        snippet.extend_from_slice(WRAPPER_PREFIX);
+        snippet.extend_from_slice(raw.as_bytes());
+        snippet.extend_from_slice(WRAPPER_SUFFIX);
+
+        let Some(mut snippet_tree) = parser.parse(snippet.as_slice(), None) else {
+            continue;
+        };
+        for _ in 0..crate::tree_traversal::TREE_TRAVERSAL_DEPTH_LIMIT {
+            if !mask_receiver_macro_heads_in_bytes(snippet_tree.root_node(), &mut snippet) {
+                break;
+            }
+            let Some(reparsed) = parser.parse(snippet.as_slice(), None) else {
+                break;
+            };
+            snippet_tree = reparsed;
+        }
+        let Ok(snippet_str) = std::str::from_utf8(&snippet) else {
+            continue;
+        };
+        let byte_offset = tt_start as i64 - WRAPPER_PREFIX.len() as i64;
+        crate::base::receiver_metadata::enrich_in_range(
+            "rust",
+            &snippet_tree,
+            snippet_str,
+            byte_offset,
+            Some((tt_start as u32, tt_end as u32)),
+            identifiers,
+        );
+    }
 }
 
-fn mask_receiver_macro_heads(
-    base: &BaseExtractor,
-    root: tree_sitter::Node,
-    source: &mut [u8],
-) -> bool {
+fn range_has_candidate(sorted_starts: &[u32], start: u32, end: u32) -> bool {
+    let idx = sorted_starts.partition_point(|&pos| pos < start);
+    sorted_starts.get(idx).is_some_and(|&pos| pos < end)
+}
+
+fn is_item_macro_invocation(source: &[u8], node: tree_sitter::Node) -> bool {
+    let Some(mut name) = node.child_by_field_name("macro") else {
+        return false;
+    };
+    if name.kind() == "scoped_identifier" {
+        let Some(leaf) = name.child_by_field_name("name") else {
+            return false;
+        };
+        name = leaf;
+    }
+    let Some(text) = source.get(name.start_byte()..name.end_byte()) else {
+        return false;
+    };
+    matches!(
+        text,
+        b"lazy_static" | b"thread_local" | b"cfg_if" | b"bitflags" | b"proptest"
+    )
+}
+
+fn mask_receiver_macro_heads_in_bytes(root: tree_sitter::Node, source: &mut [u8]) -> bool {
     let mut changed = false;
     let mut pending = vec![root];
     while let Some(node) = pending.pop() {
         if node.kind() == "macro_invocation"
-            && super::item_macros::classify(base, node).is_none()
+            && !is_item_macro_invocation(source, node)
             && let (Some(macro_path), Some(token_tree)) = (
                 node.child_by_field_name("macro"),
                 node.named_children(&mut node.walk())

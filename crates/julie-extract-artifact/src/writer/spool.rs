@@ -36,8 +36,6 @@ use crate::model::{
     ReferenceSiteProvenance,
 };
 
-use super::rows::collect_requested_symbol_ids;
-
 pub type ArtifactSpoolResult<T> = Result<T, ArtifactSpoolError>;
 
 // A frame serializes one file's extraction; even pathological generated sources
@@ -117,32 +115,48 @@ pub struct SpoolFileHeader {
     pub parse_diagnostics: Vec<ArtifactParseDiagnostic>,
     /// Every symbol id this file's rows reference, computed when the file was
     /// spooled. Sorted and deduplicated so a spool encodes reproducibly.
+    /// Retained for spool wire/API compatibility; always empty (no longer populated).
     pub requested_symbol_ids: Vec<String>,
 }
 
-impl SpoolFileHeader {
-    fn from_file(file: &ArtifactFile) -> Self {
-        let mut requested = std::collections::HashSet::new();
-        collect_requested_symbol_ids(file, &mut requested);
-        let mut requested_symbol_ids = requested.into_iter().collect::<Vec<_>>();
-        requested_symbol_ids.sort_unstable();
+/// Borrowed mirror of [`SpoolFileHeader`] for zero-clone postcard encoding.
+/// Field order and types must stay wire-identical to [`SpoolFileHeader`].
+#[derive(Serialize)]
+struct SpoolFileHeaderRef<'a> {
+    file_id: &'a str,
+    path: &'a str,
+    language: &'a str,
+    content_hash: &'a str,
+    content_bytes: i64,
+    line_count: Option<i64>,
+    indexed_at: &'a str,
+    status: FileStatus,
+    metadata_json: Option<&'a str>,
+    symbols: &'a [ArtifactSymbol],
+    parse_diagnostics: &'a [ArtifactParseDiagnostic],
+    requested_symbol_ids: &'a [&'a str],
+}
 
+impl<'a> SpoolFileHeaderRef<'a> {
+    fn from_file(file: &'a ArtifactFile) -> Self {
         Self {
-            file_id: file.file_id.clone(),
-            path: file.path.clone(),
-            language: file.language.clone(),
-            content_hash: file.content_hash.clone(),
+            file_id: &file.file_id,
+            path: &file.path,
+            language: &file.language,
+            content_hash: &file.content_hash,
             content_bytes: file.content_bytes,
             line_count: file.line_count,
-            indexed_at: file.indexed_at.clone(),
+            indexed_at: &file.indexed_at,
             status: file.status,
-            metadata_json: file.metadata_json.clone(),
-            symbols: file.symbols.clone(),
-            parse_diagnostics: file.parse_diagnostics.clone(),
-            requested_symbol_ids,
+            metadata_json: file.metadata_json.as_deref(),
+            symbols: &file.symbols,
+            parse_diagnostics: &file.parse_diagnostics,
+            requested_symbol_ids: &[],
         }
     }
+}
 
+impl SpoolFileHeader {
     /// The file with empty child-row vectors. The planning and file/symbol insert
     /// passes touch only the columns a header already carries, so they can run
     /// against this instead of paying to decode a body frame.
@@ -253,25 +267,106 @@ struct SpoolPendingRelationship {
     metadata_json: Option<String>,
 }
 
-#[derive(Default)]
-struct Interner {
-    table: Vec<String>,
-    index: HashMap<String, u32>,
+/// Borrowed mirror of [`SpoolFileBody`] for zero-clone postcard encoding.
+/// Field order and types must stay wire-identical to [`SpoolFileBody`].
+#[derive(Serialize)]
+struct SpoolFileBodyRef<'a> {
+    strings: Vec<&'a str>,
+    symbol_annotations: &'a [ArtifactSymbolAnnotation],
+    identifiers: Vec<SpoolIdentifierRef<'a>>,
+    relationships: Vec<SpoolRelationshipRef<'a>>,
+    pending_relationships: Vec<SpoolPendingRelationshipRef<'a>>,
+    type_facts: &'a [ArtifactTypeFact],
+    type_argument_usages: &'a [ArtifactTypeArgumentUsage],
+    type_arguments: &'a [ArtifactTypeArgument],
+    literals: &'a [ArtifactLiteral],
+    source_regions: &'a [ArtifactSourceRegion],
+    structural_facts: &'a [ArtifactStructuralFact],
+    complexity_metrics: &'a [ArtifactComplexityMetric],
 }
 
-impl Interner {
-    fn intern(&mut self, value: &str) -> u32 {
+#[derive(Serialize)]
+struct SpoolIdentifierRef<'a> {
+    identifier_id: &'a str,
+    reference_site_id: &'a str,
+    name: u32,
+    kind: u32,
+    containing_symbol_id: Option<u32>,
+    start_line: i64,
+    start_column: i64,
+    end_line: i64,
+    end_column: i64,
+    start_byte: i64,
+    end_byte: i64,
+    site_is_exact: bool,
+    site_provenance: ReferenceSiteProvenance,
+    confidence: f64,
+    code_context: Option<&'a str>,
+    metadata_json: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct SpoolRelationshipRef<'a> {
+    relationship_id: &'a str,
+    reference_site_id: &'a str,
+    from_symbol_id: u32,
+    to_symbol_id: u32,
+    kind: u32,
+    start_line: Option<i64>,
+    start_column: Option<i64>,
+    end_line: Option<i64>,
+    end_column: Option<i64>,
+    start_byte: Option<i64>,
+    end_byte: Option<i64>,
+    site_is_exact: bool,
+    site_provenance: ReferenceSiteProvenance,
+    confidence: f64,
+    metadata_json: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct SpoolPendingRelationshipRef<'a> {
+    pending_relationship_id: &'a str,
+    reference_site_id: &'a str,
+    from_symbol_id: u32,
+    caller_scope_symbol_id: Option<u32>,
+    kind: u32,
+    target_display_name: u32,
+    target_terminal_name: u32,
+    target_receiver: Option<u32>,
+    target_namespace_json: u32,
+    target_import_context: Option<u32>,
+    start_line: i64,
+    start_column: Option<i64>,
+    end_line: Option<i64>,
+    end_column: Option<i64>,
+    start_byte: Option<i64>,
+    end_byte: Option<i64>,
+    site_is_exact: bool,
+    site_provenance: ReferenceSiteProvenance,
+    confidence: f64,
+    metadata_json: Option<&'a str>,
+}
+
+#[derive(Default)]
+struct Interner<'a> {
+    table: Vec<&'a str>,
+    index: HashMap<&'a str, u32>,
+}
+
+impl<'a> Interner<'a> {
+    fn intern(&mut self, value: &'a str) -> u32 {
         if let Some(existing) = self.index.get(value) {
             return *existing;
         }
         let slot = self.table.len() as u32;
-        self.table.push(value.to_string());
-        self.index.insert(value.to_string(), slot);
+        self.table.push(value);
+        self.index.insert(value, slot);
         slot
     }
 
-    fn intern_optional(&mut self, value: Option<&String>) -> Option<u32> {
-        value.map(|value| self.intern(value))
+    fn intern_optional(&mut self, value: Option<&'a String>) -> Option<u32> {
+        value.map(|value| self.intern(value.as_str()))
     }
 }
 
@@ -340,7 +435,7 @@ impl ArtifactFileSpool {
             });
         };
 
-        let header = postcard::to_stdvec(&SpoolFileHeader::from_file(file))
+        let header = postcard::to_stdvec(&SpoolFileHeaderRef::from_file(file))
             .map_err(|source| encode_error(&self.path, source))?;
         let body = postcard::to_stdvec(&encode_body(file))
             .map_err(|source| encode_error(&self.path, source))?;
@@ -575,15 +670,15 @@ impl Iterator for ArtifactFileSpoolIter {
     }
 }
 
-fn encode_body(file: &ArtifactFile) -> SpoolFileBody {
+fn encode_body(file: &ArtifactFile) -> SpoolFileBodyRef<'_> {
     let mut interner = Interner::default();
 
     let identifiers = file
         .identifiers
         .iter()
-        .map(|row| SpoolIdentifier {
-            identifier_id: row.identifier_id.clone(),
-            reference_site_id: row.reference_site_id.clone(),
+        .map(|row| SpoolIdentifierRef {
+            identifier_id: row.identifier_id.as_str(),
+            reference_site_id: row.reference_site_id.as_str(),
             name: interner.intern(&row.name),
             kind: interner.intern(&row.kind),
             containing_symbol_id: interner.intern_optional(row.containing_symbol_id.as_ref()),
@@ -596,17 +691,17 @@ fn encode_body(file: &ArtifactFile) -> SpoolFileBody {
             site_is_exact: row.site_is_exact,
             site_provenance: row.site_provenance,
             confidence: row.confidence,
-            code_context: row.code_context.clone(),
-            metadata_json: row.metadata_json.clone(),
+            code_context: row.code_context.as_deref(),
+            metadata_json: row.metadata_json.as_deref(),
         })
         .collect();
 
     let relationships = file
         .relationships
         .iter()
-        .map(|row| SpoolRelationship {
-            relationship_id: row.relationship_id.clone(),
-            reference_site_id: row.reference_site_id.clone(),
+        .map(|row| SpoolRelationshipRef {
+            relationship_id: row.relationship_id.as_str(),
+            reference_site_id: row.reference_site_id.as_str(),
             from_symbol_id: interner.intern(&row.from_symbol_id),
             to_symbol_id: interner.intern(&row.to_symbol_id),
             kind: interner.intern(&row.kind),
@@ -619,16 +714,16 @@ fn encode_body(file: &ArtifactFile) -> SpoolFileBody {
             site_is_exact: row.site_is_exact,
             site_provenance: row.site_provenance,
             confidence: row.confidence,
-            metadata_json: row.metadata_json.clone(),
+            metadata_json: row.metadata_json.as_deref(),
         })
         .collect();
 
     let pending_relationships = file
         .pending_relationships
         .iter()
-        .map(|row| SpoolPendingRelationship {
-            pending_relationship_id: row.pending_relationship_id.clone(),
-            reference_site_id: row.reference_site_id.clone(),
+        .map(|row| SpoolPendingRelationshipRef {
+            pending_relationship_id: row.pending_relationship_id.as_str(),
+            reference_site_id: row.reference_site_id.as_str(),
             from_symbol_id: interner.intern(&row.from_symbol_id),
             caller_scope_symbol_id: interner.intern_optional(row.caller_scope_symbol_id.as_ref()),
             kind: interner.intern(&row.kind),
@@ -646,23 +741,23 @@ fn encode_body(file: &ArtifactFile) -> SpoolFileBody {
             site_is_exact: row.site_is_exact,
             site_provenance: row.site_provenance,
             confidence: row.confidence,
-            metadata_json: row.metadata_json.clone(),
+            metadata_json: row.metadata_json.as_deref(),
         })
         .collect();
 
-    SpoolFileBody {
+    SpoolFileBodyRef {
         strings: interner.table,
-        symbol_annotations: file.symbol_annotations.clone(),
+        symbol_annotations: &file.symbol_annotations,
         identifiers,
         relationships,
         pending_relationships,
-        type_facts: file.type_facts.clone(),
-        type_argument_usages: file.type_argument_usages.clone(),
-        type_arguments: file.type_arguments.clone(),
-        literals: file.literals.clone(),
-        source_regions: file.source_regions.clone(),
-        structural_facts: file.structural_facts.clone(),
-        complexity_metrics: file.complexity_metrics.clone(),
+        type_facts: &file.type_facts,
+        type_argument_usages: &file.type_argument_usages,
+        type_arguments: &file.type_arguments,
+        literals: &file.literals,
+        source_regions: &file.source_regions,
+        structural_facts: &file.structural_facts,
+        complexity_metrics: &file.complexity_metrics,
     }
 }
 

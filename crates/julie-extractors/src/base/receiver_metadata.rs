@@ -7,6 +7,17 @@ use crate::base::{Identifier, IdentifierKind};
 type Span = (u32, u32);
 
 pub(crate) fn enrich(language: &str, tree: &Tree, source: &str, identifiers: &mut [Identifier]) {
+    enrich_in_range(language, tree, source, 0, None, identifiers);
+}
+
+pub(crate) fn enrich_in_range(
+    language: &str,
+    tree: &Tree,
+    source: &str,
+    byte_offset: i64,
+    span_filter: Option<(u32, u32)>,
+    identifiers: &mut [Identifier],
+) {
     let language = crate::language::language_spec(language).map_or(language, |spec| spec.name);
     if matches!(language, "bash" | "css" | "html" | "regex" | "vue" | "xml") {
         return;
@@ -19,6 +30,11 @@ pub(crate) fn enrich(language: &str, tree: &Tree, source: &str, identifiers: &mu
 
     let mut identifiers_by_span: HashMap<Span, Vec<usize>> = HashMap::new();
     for (index, identifier) in identifiers.iter().enumerate() {
+        if let Some((min_byte, max_byte)) = span_filter
+            && (identifier.start_byte < min_byte || identifier.end_byte > max_byte)
+        {
+            continue;
+        }
         let identifier_language = crate::language::language_spec(&identifier.language)
             .map_or(identifier.language.as_str(), |spec| spec.name);
         if identifier_language == language
@@ -45,17 +61,19 @@ pub(crate) fn enrich(language: &str, tree: &Tree, source: &str, identifiers: &mu
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         if let Some((receiver, member)) = dart_cascade_call_parts(grammar_language, node) {
-            record_candidate(
-                named_chain(grammar_language, receiver, source),
+            record_candidate_lazy(
                 member,
+                byte_offset,
                 &identifiers_by_span,
                 &mut receivers_by_span,
+                || named_chain(grammar_language, receiver, source),
             );
         }
         if let Some((parts, member)) = flat_member_parts(grammar_language, node, source) {
             record_candidate(
                 Some(parts),
                 member,
+                byte_offset,
                 &identifiers_by_span,
                 &mut receivers_by_span,
             );
@@ -66,6 +84,7 @@ pub(crate) fn enrich(language: &str, tree: &Tree, source: &str, identifiers: &mu
             record_candidate(
                 Some(parts),
                 member,
+                byte_offset,
                 &identifiers_by_span,
                 &mut receivers_by_span,
             );
@@ -74,15 +93,16 @@ pub(crate) fn enrich(language: &str, tree: &Tree, source: &str, identifiers: &mu
             if grammar_language == "python"
                 && is_python_super_call_receiver(receiver, source)
                 && let Some(member) = terminal_name(member)
+                && let Some(span) = shifted_span(member, byte_offset)
             {
-                python_super_call_receiver_spans
-                    .insert((member.start_byte() as u32, member.end_byte() as u32));
+                python_super_call_receiver_spans.insert(span);
             }
-            record_candidate(
-                named_chain(grammar_language, receiver, source),
+            record_candidate_lazy(
                 member,
+                byte_offset,
                 &identifiers_by_span,
                 &mut receivers_by_span,
+                || named_chain(grammar_language, receiver, source),
             );
         }
 
@@ -128,16 +148,58 @@ fn is_python_super_call_receiver(node: Node<'_>, source: &str) -> bool {
         })
 }
 
+fn shifted_span(member: Node<'_>, byte_offset: i64) -> Option<Span> {
+    let start = i64::try_from(member.start_byte())
+        .ok()?
+        .checked_add(byte_offset)?;
+    let end = i64::try_from(member.end_byte())
+        .ok()?
+        .checked_add(byte_offset)?;
+    Some((u32::try_from(start).ok()?, u32::try_from(end).ok()?))
+}
+
+fn record_candidate_lazy(
+    member: Node<'_>,
+    byte_offset: i64,
+    identifiers_by_span: &HashMap<Span, Vec<usize>>,
+    receivers_by_span: &mut HashMap<Span, Vec<String>>,
+    build_parts: impl FnOnce() -> Option<Vec<String>>,
+) {
+    let Some(member) = terminal_name(member) else {
+        return;
+    };
+    let Some(span) = shifted_span(member, byte_offset) else {
+        return;
+    };
+    if !identifiers_by_span.contains_key(&span) {
+        return;
+    }
+    let Some(parts) = build_parts().filter(|parts| !parts.is_empty()) else {
+        return;
+    };
+    receivers_by_span
+        .entry(span)
+        .and_modify(|existing| {
+            if parts.len() > existing.len() {
+                *existing = parts.clone();
+            }
+        })
+        .or_insert(parts);
+}
+
 fn record_candidate(
     parts: Option<Vec<String>>,
     member: Node<'_>,
+    byte_offset: i64,
     identifiers_by_span: &HashMap<Span, Vec<usize>>,
     receivers_by_span: &mut HashMap<Span, Vec<String>>,
 ) {
     let Some(member) = terminal_name(member) else {
         return;
     };
-    let span = (member.start_byte() as u32, member.end_byte() as u32);
+    let Some(span) = shifted_span(member, byte_offset) else {
+        return;
+    };
     if !identifiers_by_span.contains_key(&span) {
         return;
     }

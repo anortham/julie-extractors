@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use julie_extract_artifact::metadata::{
@@ -52,6 +52,8 @@ pub(crate) struct ExistingArtifact {
     pub(crate) write_metadata: ArtifactMetadata,
     /// The recorded `index_level` metadata value, `"full"` when absent.
     pub(crate) index_level: String,
+    /// Content hash recorded for the target file when queried by single-file `update`.
+    pub(crate) existing_file_hash: Option<String>,
 }
 
 /// Upper bound for memory-mapped I/O on read-only artifact connections. SQLite
@@ -265,6 +267,24 @@ pub(crate) fn existing_artifact_for_root(
     strict_schema: bool,
     root: &Path,
 ) -> Result<Option<ExistingArtifact>, CommandError> {
+    existing_artifact_for_root_and_path(db_path, strict_schema, root, None)
+}
+
+pub(crate) fn existing_artifact_for_root_file(
+    db_path: &Path,
+    strict_schema: bool,
+    root: &Path,
+    root_relative_path: &str,
+) -> Result<Option<ExistingArtifact>, CommandError> {
+    existing_artifact_for_root_and_path(db_path, strict_schema, root, Some(root_relative_path))
+}
+
+fn existing_artifact_for_root_and_path(
+    db_path: &Path,
+    strict_schema: bool,
+    root: &Path,
+    root_relative_path: Option<&str>,
+) -> Result<Option<ExistingArtifact>, CommandError> {
     if !db_path.exists() {
         return Ok(None);
     }
@@ -285,9 +305,21 @@ pub(crate) fn existing_artifact_for_root(
         ));
     }
 
+    let existing_file_hash = root_relative_path.and_then(|path| {
+        artifact
+            .connection
+            .query_row(
+                "SELECT content_hash FROM files WHERE path = ?1 AND status = 'indexed'",
+                params![path],
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
+    });
+
     Ok(Some(ExistingArtifact {
         write_metadata: artifact.write_metadata,
         index_level: artifact.index_level,
+        existing_file_hash,
     }))
 }
 
@@ -649,13 +681,24 @@ impl OpenInfoArtifact {
         json: bool,
     ) -> Result<(Option<i64>, ReportCounts), CommandError> {
         let latest_revision = self.read_domain(query_latest_revision_id(&self.connection))?;
-        let totals = query_table_totals(|sql| {
-            if json {
-                self.read_domain(self.connection.query_row(sql, [], |row| row.get(0)))
-            } else {
-                self.read_domain(self.connection.prepare(sql).map(|_| 0))
+        let totals = if json && has_file_row_counts_table(&self.connection) {
+            // Prepare (without executing) every public fact table & attribution
+            // query (~0.2 ms) so a corrupted v9 artifact missing a table or column
+            // still fails with `schema_incompatible` instead of silently trusting
+            // the materialized `file_row_counts` summary.
+            for (sql, _) in ATTRIBUTION_COUNT_QUERIES {
+                self.read_domain(self.connection.prepare(sql).map(|_| ()))?;
             }
-        })?;
+            self.read_domain(query_table_totals_from_materialized(&self.connection))?
+        } else {
+            query_table_totals(|sql| {
+                if json {
+                    self.read_domain(self.connection.query_row(sql, [], |row| row.get(0)))
+                } else {
+                    self.read_domain(self.connection.prepare(sql).map(|_| 0))
+                }
+            })?
+        };
         let mut counts = ReportCounts {
             totals,
             ..ReportCounts::default()
@@ -692,12 +735,112 @@ pub(crate) fn table_totals(connection: &Connection, json: bool) -> RowDomainCoun
     if !json {
         return RowDomainCounts::default();
     }
+    if has_file_row_counts_table(connection) {
+        return query_table_totals_from_materialized(connection).unwrap_or_default();
+    }
     query_table_totals(|sql| {
         Ok(connection
             .query_row(sql, [], |row| row.get(0))
             .unwrap_or_default())
     })
     .unwrap_or_default()
+}
+
+fn has_file_row_counts_table(connection: &Connection) -> bool {
+    connection
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'file_row_counts')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+}
+
+fn query_table_totals_from_materialized(
+    connection: &Connection,
+) -> rusqlite::Result<RowDomainCounts> {
+    let count = |table: &str| -> rusqlite::Result<i64> {
+        connection.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+    };
+    let (
+        symbols,
+        symbol_annotations,
+        reference_sites,
+        identifiers,
+        relationships,
+        pending_relationships,
+        type_facts,
+        type_argument_usages,
+        type_arguments,
+        literals,
+        source_regions,
+        structural_facts,
+        complexity_metrics,
+        parse_diagnostics,
+    ) = connection.query_row(
+        "SELECT
+            COALESCE(SUM(symbols), 0),
+            COALESCE(SUM(symbol_annotations), 0),
+            COALESCE(SUM(reference_sites), 0),
+            COALESCE(SUM(identifiers), 0),
+            COALESCE(SUM(relationships), 0),
+            COALESCE(SUM(pending_relationships), 0),
+            COALESCE(SUM(type_facts), 0),
+            COALESCE(SUM(type_argument_usages), 0),
+            COALESCE(SUM(type_arguments), 0),
+            COALESCE(SUM(literals), 0),
+            COALESCE(SUM(source_regions), 0),
+            COALESCE(SUM(structural_facts), 0),
+            COALESCE(SUM(complexity_metrics), 0),
+            COALESCE(SUM(parse_diagnostics), 0)
+         FROM file_row_counts",
+        [],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
+                row.get(8)?,
+                row.get(9)?,
+                row.get(10)?,
+                row.get(11)?,
+                row.get(12)?,
+                row.get(13)?,
+            ))
+        },
+    )?;
+
+    Ok(RowDomainCounts {
+        artifact_metadata: count("artifact_metadata")?,
+        parser_inventory: count("parser_inventory")?,
+        language_capabilities: count("language_capabilities")?,
+        language_capability_fixtures: count("language_capability_fixtures")?,
+        language_capability_gaps: count("language_capability_gaps")?,
+        extraction_revisions: count("extraction_revisions")?,
+        revision_file_changes: count("revision_file_changes")?,
+        files: count("files")?,
+        symbols,
+        symbol_annotations,
+        reference_sites,
+        identifiers,
+        relationships,
+        pending_relationships,
+        type_facts,
+        type_argument_usages,
+        type_arguments,
+        literals,
+        source_regions,
+        structural_facts,
+        complexity_metrics,
+        parse_diagnostics,
+    })
 }
 
 fn query_table_totals(
@@ -771,6 +914,72 @@ pub(crate) static ATTRIBUTION_CALL_COUNT: std::sync::atomic::AtomicUsize =
 #[cfg(test)]
 pub(crate) static SCAN_ATTRIBUTION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+const SYMBOL_ANNOTATIONS_ATTRIBUTION_SQL: &str = "SELECT s.file_id, COUNT(*)
+             FROM symbol_annotations a
+             CROSS JOIN symbols s ON s.symbol_id = a.symbol_id
+             GROUP BY s.file_id";
+
+const TYPE_FACTS_ATTRIBUTION_SQL: &str = "SELECT s.file_id, COUNT(*)
+             FROM type_facts t
+             CROSS JOIN symbols s ON s.symbol_id = t.symbol_id
+             GROUP BY s.file_id";
+
+const ATTRIBUTION_COUNT_QUERIES: [CountQuery; 14] = [
+    (
+        "SELECT file_id, COUNT(*) FROM symbols GROUP BY file_id",
+        set_symbols,
+    ),
+    (SYMBOL_ANNOTATIONS_ATTRIBUTION_SQL, set_symbol_annotations),
+    (
+        "SELECT file_id, COUNT(*) FROM reference_sites GROUP BY file_id",
+        set_reference_sites,
+    ),
+    (
+        "SELECT file_id, COUNT(*) FROM identifiers GROUP BY file_id",
+        set_identifiers,
+    ),
+    (
+        "SELECT file_id, COUNT(*) FROM relationships GROUP BY file_id",
+        set_relationships,
+    ),
+    (
+        "SELECT file_id, COUNT(*) FROM pending_relationships GROUP BY file_id",
+        set_pending_relationships,
+    ),
+    (TYPE_FACTS_ATTRIBUTION_SQL, set_type_facts),
+    (
+        "SELECT file_id, COUNT(*) FROM type_argument_usages GROUP BY file_id",
+        set_type_argument_usages,
+    ),
+    (
+        "SELECT u.file_id, COUNT(*)
+         FROM type_arguments a
+         JOIN type_argument_usages u ON u.usage_id = a.usage_id
+         GROUP BY u.file_id",
+        set_type_arguments,
+    ),
+    (
+        "SELECT file_id, COUNT(*) FROM literals GROUP BY file_id",
+        set_literals,
+    ),
+    (
+        "SELECT file_id, COUNT(*) FROM source_regions GROUP BY file_id",
+        set_source_regions,
+    ),
+    (
+        "SELECT file_id, COUNT(*) FROM structural_facts GROUP BY file_id",
+        set_structural_facts,
+    ),
+    (
+        "SELECT file_id, COUNT(*) FROM complexity_metrics GROUP BY file_id",
+        set_complexity_metrics,
+    ),
+    (
+        "SELECT file_id, COUNT(*) FROM parse_diagnostics GROUP BY file_id",
+        set_parse_diagnostics,
+    ),
+];
+
 fn file_row_attribution(
     connection: &Connection,
     limit: Option<usize>,
@@ -778,77 +987,13 @@ fn file_row_attribution(
     #[cfg(test)]
     ATTRIBUTION_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
+    if has_file_row_counts_table(connection) {
+        return file_row_attribution_from_materialized(connection, limit);
+    }
+
     let mut files = file_row_accumulators(connection)?;
 
-    let count_queries: [CountQuery; 14] = [
-        (
-            "SELECT file_id, COUNT(*) FROM symbols GROUP BY file_id",
-            set_symbols,
-        ),
-        (
-            "SELECT s.file_id, COUNT(*)
-             FROM symbol_annotations a
-             JOIN symbols s ON s.symbol_id = a.symbol_id
-             GROUP BY s.file_id",
-            set_symbol_annotations,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM reference_sites GROUP BY file_id",
-            set_reference_sites,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM identifiers GROUP BY file_id",
-            set_identifiers,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM relationships GROUP BY file_id",
-            set_relationships,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM pending_relationships GROUP BY file_id",
-            set_pending_relationships,
-        ),
-        (
-            "SELECT s.file_id, COUNT(*)
-             FROM type_facts t
-             JOIN symbols s ON s.symbol_id = t.symbol_id
-             GROUP BY s.file_id",
-            set_type_facts,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM type_argument_usages GROUP BY file_id",
-            set_type_argument_usages,
-        ),
-        (
-            "SELECT u.file_id, COUNT(*)
-             FROM type_arguments a
-             JOIN type_argument_usages u ON u.usage_id = a.usage_id
-             GROUP BY u.file_id",
-            set_type_arguments,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM literals GROUP BY file_id",
-            set_literals,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM source_regions GROUP BY file_id",
-            set_source_regions,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM structural_facts GROUP BY file_id",
-            set_structural_facts,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM complexity_metrics GROUP BY file_id",
-            set_complexity_metrics,
-        ),
-        (
-            "SELECT file_id, COUNT(*) FROM parse_diagnostics GROUP BY file_id",
-            set_parse_diagnostics,
-        ),
-    ];
-
-    for (sql, setter) in count_queries {
+    for (sql, setter) in ATTRIBUTION_COUNT_QUERIES {
         #[cfg(test)]
         ATTRIBUTION_GROUP_BY_QUERY_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
@@ -884,12 +1029,82 @@ fn file_row_attribution(
     Ok(FileRowAttribution { rows, truncated })
 }
 
+fn file_row_attribution_from_materialized(
+    connection: &Connection,
+    limit: Option<usize>,
+) -> rusqlite::Result<FileRowAttribution> {
+    let mut stmt = connection.prepare(
+        "SELECT f.path, f.language, f.status,
+                COALESCE(c.symbols, 0),
+                COALESCE(c.symbol_annotations, 0),
+                COALESCE(c.reference_sites, 0),
+                COALESCE(c.identifiers, 0),
+                COALESCE(c.relationships, 0),
+                COALESCE(c.pending_relationships, 0),
+                COALESCE(c.type_facts, 0),
+                COALESCE(c.type_argument_usages, 0),
+                COALESCE(c.type_arguments, 0),
+                COALESCE(c.literals, 0),
+                COALESCE(c.source_regions, 0),
+                COALESCE(c.structural_facts, 0),
+                COALESCE(c.complexity_metrics, 0),
+                COALESCE(c.parse_diagnostics, 0)
+         FROM files f
+         LEFT JOIN file_row_counts c ON c.file_id = f.file_id",
+    )?;
+    let mut rows = stmt
+        .query_map([], |row| {
+            let domain = RowDomainCounts {
+                files: 1,
+                symbols: row.get(3)?,
+                symbol_annotations: row.get(4)?,
+                reference_sites: row.get(5)?,
+                identifiers: row.get(6)?,
+                relationships: row.get(7)?,
+                pending_relationships: row.get(8)?,
+                type_facts: row.get(9)?,
+                type_argument_usages: row.get(10)?,
+                type_arguments: row.get(11)?,
+                literals: row.get(12)?,
+                source_regions: row.get(13)?,
+                structural_facts: row.get(14)?,
+                complexity_metrics: row.get(15)?,
+                parse_diagnostics: row.get(16)?,
+                ..RowDomainCounts::default()
+            };
+            let total_rows = file_attributed_total(&domain);
+            Ok(ReportFileRows {
+                path: row.get(0)?,
+                language: row.get(1)?,
+                status: row.get(2)?,
+                total_rows,
+                rows: domain,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let by_size = |left: &ReportFileRows, right: &ReportFileRows| {
+        right
+            .total_rows
+            .cmp(&left.total_rows)
+            .then_with(|| left.path.cmp(&right.path))
+    };
+    let limit = limit.unwrap_or(rows.len());
+    let truncated = rows.len() > limit;
+    if truncated {
+        rows.select_nth_unstable_by(limit, by_size);
+        rows.truncate(limit);
+    }
+    rows.sort_unstable_by(by_size);
+    Ok(FileRowAttribution { rows, truncated })
+}
+
 fn file_row_accumulators(
     connection: &Connection,
-) -> rusqlite::Result<BTreeMap<String, FileRowAccumulator>> {
+) -> rusqlite::Result<HashMap<String, FileRowAccumulator>> {
     let mut stmt = connection.prepare("SELECT file_id, path, language, status FROM files")?;
     let mut rows = stmt.query([])?;
-    let mut files = BTreeMap::new();
+    let mut files = HashMap::new();
     while let Some(row) = rows.next()? {
         let file_id: String = row.get(0)?;
         files.insert(
@@ -911,15 +1126,15 @@ fn file_row_accumulators(
 fn add_grouped_counts(
     connection: &Connection,
     sql: &str,
-    files: &mut BTreeMap<String, FileRowAccumulator>,
+    files: &mut HashMap<String, FileRowAccumulator>,
     setter: fn(&mut RowDomainCounts, i64),
 ) -> rusqlite::Result<()> {
     let mut stmt = connection.prepare(sql)?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
-        let file_id: String = row.get(0)?;
+        let file_id = row.get_ref(0)?.as_str()?;
         let count: i64 = row.get(1)?;
-        if let Some(file) = files.get_mut(&file_id) {
+        if let Some(file) = files.get_mut(file_id) {
             setter(&mut file.rows, count);
         }
     }
@@ -1249,8 +1464,51 @@ mod tests {
         );
         assert_eq!(
             ATTRIBUTION_GROUP_BY_QUERY_COUNT.load(std::sync::atomic::Ordering::SeqCst),
-            14,
-            "scan_file_row_attribution must execute all 14 GROUP BY queries when json is true"
+            0,
+            "v9 scan_file_row_attribution must read materialized file_row_counts with 0 GROUP BY queries"
         );
+
+        // Dropping file_row_counts simulates reading an older v8 artifact and exercises the 14-query fallback.
+        connection
+            .execute_batch("DROP TABLE file_row_counts;")
+            .unwrap();
+        let _v8_attribution = scan_file_row_attribution(&connection, true);
+        assert_eq!(
+            ATTRIBUTION_GROUP_BY_QUERY_COUNT.load(std::sync::atomic::Ordering::SeqCst),
+            14,
+            "v8 fallback must execute all 14 GROUP BY queries when file_row_counts is absent"
+        );
+    }
+
+    #[test]
+    fn symbol_join_attribution_queries_drive_from_child_tables() {
+        let temp = TempDir::new().unwrap();
+        let db_path = temp.path().join("artifact.sqlite");
+        seed_artifact(&db_path);
+        let connection = Connection::open(&db_path).unwrap();
+
+        for (label, sql, expected_outer) in [
+            (
+                "symbol_annotations",
+                SYMBOL_ANNOTATIONS_ATTRIBUTION_SQL,
+                "SCAN a ",
+            ),
+            ("type_facts", TYPE_FACTS_ATTRIBUTION_SQL, "SCAN t "),
+        ] {
+            let mut stmt = connection
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap();
+            let details = stmt
+                .query_map([], |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert!(
+                details
+                    .first()
+                    .is_some_and(|first| first.starts_with(expected_outer)),
+                "{label} attribution must drive from the smaller child table instead of scanning symbols: {details:?}"
+            );
+        }
     }
 }

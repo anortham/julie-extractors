@@ -134,7 +134,7 @@ fn upsert_parser_inventory(
     row: &ArtifactParserInventoryRow,
 ) -> rusqlite::Result<usize> {
     let metadata_json = row.metadata.as_ref().map(json_string).transpose()?;
-    tx.execute(
+    let mut stmt = tx.prepare_cached(
         "INSERT INTO parser_inventory
          (language, parser_package, parser_version, grammar_version, source, metadata_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -147,15 +147,15 @@ fn upsert_parser_inventory(
             OR parser_inventory.grammar_version IS NOT excluded.grammar_version
             OR parser_inventory.source IS NOT excluded.source
             OR parser_inventory.metadata_json IS NOT excluded.metadata_json",
-        params![
-            row.language,
-            row.parser_package,
-            row.parser_version,
-            row.grammar_version,
-            row.source,
-            metadata_json,
-        ],
-    )
+    )?;
+    stmt.execute(params![
+        row.language,
+        row.parser_package,
+        row.parser_version,
+        row.grammar_version,
+        row.source,
+        metadata_json,
+    ])
 }
 
 fn upsert_language_capability(
@@ -164,7 +164,7 @@ fn upsert_language_capability(
 ) -> rusqlite::Result<usize> {
     let extensions_json = json_string(&row.extensions)?;
     let kind_coverage_json = json_string(&row.kind_coverage)?;
-    tx.execute(
+    let mut stmt = tx.prepare_cached(
         "INSERT INTO language_capabilities
          (language, parser_package, extensions_json, dependency_status,
           target_symbols, target_relationships, target_pending_relationships,
@@ -201,24 +201,24 @@ fn upsert_language_capability(
             OR language_capabilities.actual_identifiers IS NOT excluded.actual_identifiers
             OR language_capabilities.actual_types IS NOT excluded.actual_types
             OR language_capabilities.kind_coverage_json IS NOT excluded.kind_coverage_json",
-        params![
-            row.language,
-            row.parser_package,
-            extensions_json,
-            row.dependency_status,
-            bool_int(row.target_capabilities.symbols),
-            bool_int(row.target_capabilities.relationships),
-            bool_int(row.target_capabilities.pending_relationships),
-            bool_int(row.target_capabilities.identifiers),
-            bool_int(row.target_capabilities.types),
-            bool_int(row.actual_capabilities.symbols),
-            bool_int(row.actual_capabilities.relationships),
-            bool_int(row.actual_capabilities.pending_relationships),
-            bool_int(row.actual_capabilities.identifiers),
-            bool_int(row.actual_capabilities.types),
-            kind_coverage_json,
-        ],
-    )
+    )?;
+    stmt.execute(params![
+        row.language,
+        row.parser_package,
+        extensions_json,
+        row.dependency_status,
+        bool_int(row.target_capabilities.symbols),
+        bool_int(row.target_capabilities.relationships),
+        bool_int(row.target_capabilities.pending_relationships),
+        bool_int(row.target_capabilities.identifiers),
+        bool_int(row.target_capabilities.types),
+        bool_int(row.actual_capabilities.symbols),
+        bool_int(row.actual_capabilities.relationships),
+        bool_int(row.actual_capabilities.pending_relationships),
+        bool_int(row.actual_capabilities.identifiers),
+        bool_int(row.actual_capabilities.types),
+        kind_coverage_json,
+    ])
 }
 
 fn upsert_language_capability_fixture(
@@ -226,7 +226,7 @@ fn upsert_language_capability_fixture(
     language: &str,
     fixture: &ArtifactLanguageCapabilityFixtureRow,
 ) -> rusqlite::Result<usize> {
-    tx.execute(
+    let mut stmt = tx.prepare_cached(
         "INSERT INTO language_capability_fixtures
          (language, fixture_name, source_path, expected_path)
          VALUES (?1, ?2, ?3, ?4)
@@ -235,13 +235,13 @@ fn upsert_language_capability_fixture(
            expected_path = excluded.expected_path
          WHERE language_capability_fixtures.source_path IS NOT excluded.source_path
             OR language_capability_fixtures.expected_path IS NOT excluded.expected_path",
-        params![
-            language,
-            fixture.fixture_name,
-            fixture.source_path,
-            fixture.expected_path,
-        ],
-    )
+    )?;
+    stmt.execute(params![
+        language,
+        fixture.fixture_name,
+        fixture.source_path,
+        fixture.expected_path,
+    ])
 }
 
 fn upsert_language_capability_gap(
@@ -250,7 +250,7 @@ fn upsert_language_capability_gap(
     gap: &ArtifactLanguageCapabilityGapRow,
 ) -> rusqlite::Result<usize> {
     let evidence_json = json_string(&gap.evidence)?;
-    tx.execute(
+    let mut stmt = tx.prepare_cached(
         "INSERT INTO language_capability_gaps
          (gap_id, language, capability, status, reason, required_closure, evidence_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -267,16 +267,16 @@ fn upsert_language_capability_gap(
             OR language_capability_gaps.reason IS NOT excluded.reason
             OR language_capability_gaps.required_closure IS NOT excluded.required_closure
             OR language_capability_gaps.evidence_json IS NOT excluded.evidence_json",
-        params![
-            gap.gap_id,
-            language,
-            gap.capability,
-            gap.status.as_str(),
-            gap.reason,
-            gap.required_closure,
-            evidence_json,
-        ],
-    )
+    )?;
+    stmt.execute(params![
+        gap.gap_id,
+        language,
+        gap.capability,
+        gap.status.as_str(),
+        gap.reason,
+        gap.required_closure,
+        evidence_json,
+    ])
 }
 
 fn bool_int(value: bool) -> i64 {

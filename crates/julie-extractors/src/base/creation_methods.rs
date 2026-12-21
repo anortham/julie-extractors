@@ -350,7 +350,12 @@ impl BaseExtractor {
         node: &Node,
         symbols: &'a [Symbol],
     ) -> Option<&'a Symbol> {
-        ContainingSymbolIndex::new(symbols, &self.file_path).find(*node)
+        Self::find_containing_symbol_from_iter(
+            node,
+            symbols
+                .iter()
+                .filter(|symbol| symbol.file_path == self.file_path),
+        )
     }
 
     pub fn find_containing_symbol_from_map<'a>(

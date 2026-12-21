@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 #[test]
-fn schema_creates_every_sqlite_v8_public_table_with_contract_columns() {
+fn schema_creates_every_sqlite_v9_public_table_with_contract_columns() {
     let conn = open_schema();
 
     let table_names: BTreeSet<_> = conn
@@ -35,7 +35,7 @@ fn schema_creates_every_sqlite_v8_public_table_with_contract_columns() {
         assert_eq!(
             table_columns(&conn, table.name),
             table.columns,
-            "{} columns drifted from sqlite-schema-v8.catalog.sha256",
+            "{} columns drifted from sqlite-schema-v9.catalog.sha256",
             table.name
         );
     }
@@ -57,13 +57,13 @@ fn schema_creates_every_sqlite_v8_public_table_with_contract_columns() {
 }
 
 #[test]
-fn schema_and_extract_contract_versions_are_v8_and_v4() {
-    assert_eq!(SQLITE_SCHEMA_VERSION, 8);
+fn schema_and_extract_contract_versions_are_v9_and_v4() {
+    assert_eq!(SQLITE_SCHEMA_VERSION, 9);
     assert_eq!(EXTRACT_CONTRACT_VERSION, 4);
 }
 
 #[test]
-fn sqlite_catalog_matches_checked_in_v8_authority() {
+fn sqlite_catalog_matches_checked_in_v9_authority() {
     let conn = open_schema();
     let mut statement = conn
         .prepare(
@@ -91,7 +91,7 @@ fn sqlite_catalog_matches_checked_in_v8_authority() {
 
     assert_eq!(
         fingerprint,
-        include_str!("../../../docs/contracts/sqlite-schema-v8.catalog.sha256").trim()
+        include_str!("../../../docs/contracts/sqlite-schema-v9.catalog.sha256").trim()
     );
 }
 
@@ -203,7 +203,7 @@ fn schema_creates_required_indexes_with_contract_columns() {
         assert_eq!(
             index_columns(&conn, index.name),
             index.columns,
-            "{} columns drifted from sqlite-schema-v8.catalog.sha256",
+            "{} columns drifted from sqlite-schema-v9.catalog.sha256",
             index.name
         );
     }
@@ -295,6 +295,7 @@ fn mutable_foreign_keys_have_leading_indexes() {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(6)?,
                 ))
@@ -302,28 +303,36 @@ fn mutable_foreign_keys_have_leading_indexes() {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        let mut foreign_keys = BTreeMap::<i64, (String, Vec<(i64, String)>)>::new();
+        let mut foreign_keys = BTreeMap::<i64, (String, String, Vec<(i64, String)>)>::new();
 
-        for (id, sequence, column, delete_action) in foreign_key_rows {
+        for (id, sequence, parent_table, column, delete_action) in foreign_key_rows {
             let foreign_key = foreign_keys
                 .entry(id)
-                .or_insert_with(|| (delete_action, Vec::new()));
-            foreign_key.1.push((sequence, column));
+                .or_insert_with(|| (parent_table, delete_action, Vec::new()));
+            foreign_key.2.push((sequence, column));
         }
 
-        for (_, (delete_action, mut columns)) in foreign_keys {
+        for (_, (parent_table, delete_action, mut columns)) in foreign_keys {
             columns.sort_by_key(|(sequence, _)| *sequence);
             let columns = columns
                 .into_iter()
                 .map(|(_, column)| column)
                 .collect::<Vec<_>>();
-            if matches!(delete_action.as_str(), "CASCADE" | "SET NULL")
+            // Every foreign key on a mutable parent (files, symbols, reference_sites,
+            // identifiers, type_argument_usages, type_arguments) needs a leading child
+            // index regardless of ON DELETE action: SQLite scans unindexed child tables
+            // on every parent DELETE (and on parent INSERT for deferred FKs).
+            let parent_is_append_only = matches!(
+                parent_table.as_str(),
+                "extraction_revisions" | "language_capabilities"
+            );
+            if (matches!(delete_action.as_str(), "CASCADE" | "SET NULL") || !parent_is_append_only)
                 && !indexed_column_prefixes
                     .iter()
                     .any(|indexed| indexed.starts_with(&columns))
             {
                 missing.push(format!(
-                    "{table}.({}) ({delete_action})",
+                    "{table}.({}) -> {parent_table} ({delete_action})",
                     columns.join(", ")
                 ));
             }
@@ -338,39 +347,38 @@ fn mutable_foreign_keys_have_leading_indexes() {
 }
 
 #[test]
-fn query_plan_uses_export_order_indexes() {
+fn query_plan_uses_deferred_pk_indexes() {
     let conn = open_schema();
 
     assert_query_uses_index(
         &conn,
-        "SELECT source_region_id, file_id, path, language, kind, containing_symbol_id,
-                start_line, start_column, end_line, end_column, start_byte, end_byte,
-                metadata_json
-         FROM source_regions
-         ORDER BY path, start_byte, end_byte, kind, source_region_id",
-        [],
-        "idx_source_regions_export_order",
+        "SELECT name FROM symbols WHERE symbol_id = ?1",
+        ["sym-1"],
+        "idx_symbols_pk",
     );
     assert_query_uses_index(
         &conn,
-        "SELECT structural_fact_id, file_id, path, language, pattern_id, capture_name,
-                node_kind, containing_symbol_id, start_line, start_column, end_line,
-                end_column, start_byte, end_byte, confidence, metadata_json
-         FROM structural_facts
-         ORDER BY path, start_byte, end_byte, pattern_id, capture_name, structural_fact_id",
-        [],
-        "idx_structural_facts_export_order",
+        "SELECT path FROM reference_sites WHERE reference_site_id = ?1",
+        ["site-1"],
+        "idx_reference_sites_pk",
     );
     assert_query_uses_index(
         &conn,
-        "SELECT complexity_metric_id, file_id, path, language, scope, symbol_id, algorithm_id,
-                covered_lines, covered_bytes, decision_count, loop_count, max_nesting_depth,
-                parameter_count, start_line, start_column, end_line, end_column, start_byte,
-                end_byte, metadata_json
-         FROM complexity_metrics
-         ORDER BY path, start_byte, end_byte, scope, symbol_id, complexity_metric_id",
-        [],
-        "idx_complexity_metrics_export_order",
+        "SELECT name FROM identifiers WHERE identifier_id = ?1",
+        ["id-1"],
+        "idx_identifiers_pk",
+    );
+    assert_query_uses_index(
+        &conn,
+        "SELECT identifier_id FROM type_argument_usages WHERE usage_id = ?1",
+        ["usage-1"],
+        "idx_type_argument_usages_pk",
+    );
+    assert_query_uses_index(
+        &conn,
+        "SELECT type_name FROM type_arguments WHERE type_argument_id = ?1",
+        ["arg-1"],
+        "idx_type_arguments_pk",
     );
 }
 
@@ -387,7 +395,7 @@ fn metadata_required_keys_are_inserted_and_readable() {
     }
     assert_eq!(rows["artifact_id"], "artifact-test-1");
     assert_eq!(rows["root_path"], "/repo");
-    assert_eq!(rows["schema_version"], "8");
+    assert_eq!(rows["schema_version"], "9");
     assert_eq!(rows["extract_contract_version"], "4");
     assert_eq!(
         rows["sqlite_schema_version"],
@@ -419,7 +427,7 @@ fn writer_initializes_schema_metadata_and_foreign_key_enforcement() {
 }
 
 #[test]
-fn report_row_domains_cover_every_sqlite_v8_public_table() {
+fn report_row_domains_cover_every_sqlite_v9_public_table() {
     let domains = SQLITE_ROW_DOMAINS.iter().copied().collect::<BTreeSet<_>>();
     assert_eq!(
         domains.len(),
@@ -428,6 +436,11 @@ fn report_row_domains_cover_every_sqlite_v8_public_table() {
     );
 
     for table in expected_tables() {
+        if table.name == "file_row_counts" {
+            // Materialized summary table for fast report totals/attribution,
+            // not a public fact domain.
+            continue;
+        }
         assert!(
             domains.contains(table.name),
             "report row domains must include {}",
@@ -940,6 +953,26 @@ fn expected_tables() -> Vec<ExpectedTable> {
         ],
     );
     tables.insert(
+        "file_row_counts",
+        vec![
+            "file_id TEXT",
+            "symbols INTEGER",
+            "symbol_annotations INTEGER",
+            "reference_sites INTEGER",
+            "identifiers INTEGER",
+            "relationships INTEGER",
+            "pending_relationships INTEGER",
+            "type_facts INTEGER",
+            "type_argument_usages INTEGER",
+            "type_arguments INTEGER",
+            "literals INTEGER",
+            "source_regions INTEGER",
+            "structural_facts INTEGER",
+            "complexity_metrics INTEGER",
+            "parse_diagnostics INTEGER",
+        ],
+    );
+    tables.insert(
         "language_capability_gaps",
         vec![
             "gap_id TEXT",
@@ -960,14 +993,14 @@ fn expected_tables() -> Vec<ExpectedTable> {
 fn expected_indexes() -> Vec<ExpectedIndex> {
     vec![
         ExpectedIndex {
-            name: "idx_files_path",
-            table: "files",
-            columns: vec!["path"],
-        },
-        ExpectedIndex {
             name: "idx_files_language",
             table: "files",
             columns: vec!["language"],
+        },
+        ExpectedIndex {
+            name: "idx_symbols_pk",
+            table: "symbols",
+            columns: vec!["symbol_id"],
         },
         ExpectedIndex {
             name: "idx_symbols_path",
@@ -1005,6 +1038,11 @@ fn expected_indexes() -> Vec<ExpectedIndex> {
             columns: vec!["test_lifecycle"],
         },
         ExpectedIndex {
+            name: "idx_reference_sites_pk",
+            table: "reference_sites",
+            columns: vec!["reference_site_id"],
+        },
+        ExpectedIndex {
             name: "idx_reference_sites_file",
             table: "reference_sites",
             columns: vec!["file_id"],
@@ -1013,6 +1051,11 @@ fn expected_indexes() -> Vec<ExpectedIndex> {
             name: "idx_reference_sites_containing_symbol",
             table: "reference_sites",
             columns: vec!["containing_symbol_id"],
+        },
+        ExpectedIndex {
+            name: "idx_identifiers_pk",
+            table: "identifiers",
+            columns: vec!["identifier_id"],
         },
         ExpectedIndex {
             name: "idx_identifiers_file",
@@ -1095,6 +1138,11 @@ fn expected_indexes() -> Vec<ExpectedIndex> {
             columns: vec!["symbol_id"],
         },
         ExpectedIndex {
+            name: "idx_type_argument_usages_pk",
+            table: "type_argument_usages",
+            columns: vec!["usage_id"],
+        },
+        ExpectedIndex {
             name: "idx_type_argument_usages_identifier",
             table: "type_argument_usages",
             columns: vec!["identifier_id"],
@@ -1103,6 +1151,11 @@ fn expected_indexes() -> Vec<ExpectedIndex> {
             name: "idx_type_argument_usages_file",
             table: "type_argument_usages",
             columns: vec!["file_id"],
+        },
+        ExpectedIndex {
+            name: "idx_type_arguments_pk",
+            table: "type_arguments",
+            columns: vec!["type_argument_id"],
         },
         ExpectedIndex {
             name: "idx_type_arguments_usage",
@@ -1130,11 +1183,6 @@ fn expected_indexes() -> Vec<ExpectedIndex> {
             columns: vec!["file_id", "start_byte", "end_byte"],
         },
         ExpectedIndex {
-            name: "idx_source_regions_export_order",
-            table: "source_regions",
-            columns: vec!["path", "start_byte", "end_byte", "kind", "source_region_id"],
-        },
-        ExpectedIndex {
             name: "idx_source_regions_kind_file",
             table: "source_regions",
             columns: vec!["kind", "file_id", "start_byte"],
@@ -1150,18 +1198,6 @@ fn expected_indexes() -> Vec<ExpectedIndex> {
             columns: vec!["file_id", "scope", "start_byte"],
         },
         ExpectedIndex {
-            name: "idx_complexity_metrics_export_order",
-            table: "complexity_metrics",
-            columns: vec![
-                "path",
-                "start_byte",
-                "end_byte",
-                "scope",
-                "symbol_id",
-                "complexity_metric_id",
-            ],
-        },
-        ExpectedIndex {
             name: "idx_complexity_metrics_scope_language",
             table: "complexity_metrics",
             columns: vec!["scope", "language", "path"],
@@ -1175,18 +1211,6 @@ fn expected_indexes() -> Vec<ExpectedIndex> {
             name: "idx_structural_facts_file_span",
             table: "structural_facts",
             columns: vec!["file_id", "start_byte", "end_byte"],
-        },
-        ExpectedIndex {
-            name: "idx_structural_facts_export_order",
-            table: "structural_facts",
-            columns: vec![
-                "path",
-                "start_byte",
-                "end_byte",
-                "pattern_id",
-                "capture_name",
-                "structural_fact_id",
-            ],
         },
         ExpectedIndex {
             name: "idx_structural_facts_pattern_language_path",

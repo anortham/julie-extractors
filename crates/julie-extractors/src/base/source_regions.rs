@@ -578,32 +578,137 @@ fn attach_containing_symbols(
     language: &str,
     content: &str,
 ) {
+    if regions.is_empty() || symbols.is_empty() {
+        return;
+    }
+
     let spec = crate::language_spec::language_spec(language);
-    for region in regions {
+    let mut doc_by_start: Option<Vec<usize>> = None;
+    let mut doc_by_end: Option<Vec<usize>> = None;
+    let mut need_containing: Vec<usize> = Vec::new();
+
+    for (index, region) in regions.iter_mut().enumerate() {
         let is_trailing_doc = spec.is_some_and(|spec| {
             content
                 .get(region.start_byte as usize..region.end_byte as usize)
                 .is_some_and(|text| spec.is_trailing_doc_comment(text))
         });
-        region.containing_symbol_id = match region.kind {
+        match region.kind {
             SourceRegionKind::DocComment if is_trailing_doc => {
-                trailing_documented_symbol_id(region, symbols)
+                let by_end = doc_by_end.get_or_insert_with(|| build_doc_by_end(symbols));
+                region.containing_symbol_id =
+                    trailing_documented_symbol_id_indexed(region, symbols, by_end);
             }
             SourceRegionKind::DocComment if documents_by_adjacency(&region.language) => {
-                adjacent_documented_symbol_id(region, symbols, content)
-                    .or_else(|| containing_symbol_id(region, symbols))
+                if let Some(id) = adjacent_documented_symbol_id(region, symbols, content) {
+                    region.containing_symbol_id = Some(id);
+                } else {
+                    need_containing.push(index);
+                }
             }
             // An inner doc comment (`//!`, `/*!`) documents the item it sits in.
             SourceRegionKind::DocComment if is_inner_doc_comment(region, content) => {
-                containing_symbol_id(region, symbols)
+                need_containing.push(index);
             }
-            SourceRegionKind::DocComment => documented_symbol_id(region, symbols),
+            SourceRegionKind::DocComment => {
+                let by_start = doc_by_start.get_or_insert_with(|| build_doc_by_start(symbols));
+                region.containing_symbol_id =
+                    documented_symbol_id_indexed(region, symbols, by_start);
+            }
             SourceRegionKind::Comment | SourceRegionKind::StringLiteral => {
-                containing_symbol_id(region, symbols)
+                need_containing.push(index);
             }
-            SourceRegionKind::Embedded => None,
+            SourceRegionKind::Embedded => {
+                region.containing_symbol_id = None;
+            }
+        }
+    }
+
+    if need_containing.is_empty() {
+        return;
+    }
+
+    // Sweep-line by start_byte: identical tie-breaking to `containing_symbol_id`
+    // (narrowest byte span, then earliest symbol index in `symbols`), but runs in
+    // O((R + S) log(R + S) + R * nesting_depth) instead of O(R * S).
+    let mut symbol_order: Vec<usize> = (0..symbols.len()).collect();
+    symbol_order.sort_unstable_by_key(|&idx| symbols[idx].start_byte);
+    need_containing.sort_unstable_by_key(|&idx| regions[idx].start_byte);
+
+    let mut open: Vec<usize> = Vec::new();
+    let mut next_symbol = 0usize;
+    for region_idx in need_containing {
+        let region = &mut regions[region_idx];
+        while let Some(&sym_idx) = symbol_order.get(next_symbol)
+            && symbols[sym_idx].start_byte <= region.start_byte
+        {
+            open.push(sym_idx);
+            next_symbol += 1;
+        }
+        // Subsequent regions start at or after `region.start_byte`, so any symbol
+        // ending before `region.start_byte` cannot contain this or any later region.
+        open.retain(|&sym_idx| symbols[sym_idx].end_byte >= region.start_byte);
+
+        region.containing_symbol_id = if region.end_byte < region.start_byte {
+            containing_symbol_id(region, symbols)
+        } else {
+            open.iter()
+                .copied()
+                .filter(|&sym_idx| symbols[sym_idx].end_byte >= region.end_byte)
+                .min_by_key(|&sym_idx| {
+                    (
+                        symbols[sym_idx]
+                            .end_byte
+                            .saturating_sub(symbols[sym_idx].start_byte),
+                        sym_idx,
+                    )
+                })
+                .map(|sym_idx| symbols[sym_idx].id.clone())
         };
     }
+}
+
+fn build_doc_by_start(symbols: &[Symbol]) -> Vec<usize> {
+    let mut indices: Vec<usize> = (0..symbols.len())
+        .filter(|&idx| symbols[idx].doc_comment.is_some())
+        .collect();
+    indices.sort_unstable_by_key(|&idx| (symbols[idx].start_byte, idx));
+    indices
+}
+
+fn build_doc_by_end(symbols: &[Symbol]) -> Vec<usize> {
+    let mut indices: Vec<usize> = (0..symbols.len())
+        .filter(|&idx| symbols[idx].doc_comment.is_some())
+        .collect();
+    // Order by end_byte ascending, and earliest original index LAST among ties so
+    // the last entry with end_byte <= region.start_byte matches min_by_key's first-tie rule.
+    indices.sort_unstable_by_key(|&idx| (symbols[idx].end_byte, std::cmp::Reverse(idx)));
+    indices
+}
+
+fn documented_symbol_id_indexed(
+    region: &SourceRegion,
+    symbols: &[Symbol],
+    doc_by_start: &[usize],
+) -> Option<String> {
+    if region.language == "sql"
+        && let Some(documented) = sql_trailing_documented_symbol(region, symbols)
+    {
+        return Some(documented.id.clone());
+    }
+    let pos = doc_by_start.partition_point(|&idx| symbols[idx].start_byte < region.end_byte);
+    doc_by_start.get(pos).map(|&idx| symbols[idx].id.clone())
+}
+
+fn trailing_documented_symbol_id_indexed(
+    region: &SourceRegion,
+    symbols: &[Symbol],
+    doc_by_end: &[usize],
+) -> Option<String> {
+    let pos = doc_by_end.partition_point(|&idx| symbols[idx].end_byte <= region.start_byte);
+    pos.checked_sub(1)
+        .and_then(|idx| doc_by_end.get(idx))
+        .map(|&sym_idx| symbols[sym_idx].id.clone())
 }
 
 fn containing_symbol_id(region: &SourceRegion, symbols: &[Symbol]) -> Option<String> {

@@ -30,9 +30,9 @@ use crate::args::{
 };
 use crate::artifact_access::{
     ArtifactAccess, ExistingArtifact, artifact_report_from_connection, existing_artifact_for_root,
-    latest_revision_id, load_existing_content_hashes, open_artifact, open_artifact_for_info,
-    open_artifact_for_rebind, open_artifact_for_root, producer_generation_matches,
-    scan_file_row_attribution, table_totals, write_rebind,
+    existing_artifact_for_root_file, latest_revision_id, load_existing_content_hashes,
+    open_artifact, open_artifact_for_info, open_artifact_for_rebind, open_artifact_for_root,
+    producer_generation_matches, scan_file_row_attribution, table_totals, write_rebind,
 };
 use crate::capability_snapshot::{
     artifact_capability_snapshot, current_capability_fingerprints, flags, kind_coverage_json,
@@ -45,9 +45,9 @@ use crate::discovery::{
 #[cfg(test)]
 use crate::extraction::read_source_snapshot;
 use crate::extraction::{
-    ExtractFileError, SourceSnapshot, effective_extraction_workers, extract_artifact_file,
-    extract_artifact_file_from_snapshot_at, failed_artifact_file, select_extraction_pool,
-    unchanged_artifact_file, unsupported_artifact_file,
+    ExtractFileError, SourceSnapshot, effective_extraction_workers,
+    extract_artifact_file_from_snapshot_at, failed_artifact_file, read_source_snapshot_uncached,
+    select_extraction_pool, unchanged_artifact_file, unsupported_artifact_file,
 };
 use crate::limits::{HARD_EXCLUDE_DIRS, HARD_EXCLUDE_SUFFIXES, MAX_SOURCE_FILE_BYTES};
 use crate::paths::{
@@ -339,144 +339,206 @@ fn scan_collecting_warnings(
         (None, requested) => requested.unwrap_or(ExtractionLevel::Full),
     };
     let indexed_at = now_rfc3339();
-    let extraction_spool_started = Instant::now();
-    controls.enter_phase("extraction_spool");
-    let mut extracted = match spool_discovered_files(
-        ExtractionRequest {
-            root: &root,
-            indexed_at,
-            existing_content_hashes: existing_content_hashes.as_ref(),
-            force: args.force,
-            jobs: args.jobs,
-            level,
-        },
-        &discovered.supported_targets,
-        &discovered.unsupported_targets,
-        controls,
-    ) {
-        Ok(extracted) => extracted,
-        Err(ExtractionSpoolError::Spool(error)) => {
-            return spool_error_outcome(error, ReportOperation::Scan, mode, input, args.json);
-        }
-        Err(ExtractionSpoolError::PoolUnavailable {
-            requested_jobs,
-            message,
-        }) => {
-            return outcome(
-                base_report(ReportStatus::Failed, ReportOperation::Scan, mode, input).with_error(
-                    extraction_pool_unavailable_diagnostic(requested_jobs, &message),
+    let can_stream_fresh_bulk = !db.exists()
+        && !should_rebuild_db
+        && existing_scan_metadata.is_none()
+        && force_existing_metadata.is_none()
+        && preserved_missing_paths.is_empty()
+        && args.spool_dir.is_none();
+
+    let (writer, write_result, extracted_errors, profile_languages, db_existed_before_write) =
+        if can_stream_fresh_bulk {
+            match run_streaming_fresh_bulk_scan(
+                &root,
+                &db,
+                &args,
+                &discovered,
+                level,
+                indexed_at,
+                controls,
+                &mut profile_phases,
+                scan_started,
+                mode,
+                &input,
+            ) {
+                Ok((writer, write_result, errors, languages)) => {
+                    (writer, write_result, errors, languages, false)
+                }
+                Err(early_outcome) => return *early_outcome,
+            }
+        } else {
+            let extraction_spool_started = Instant::now();
+            controls.enter_phase("extraction_spool");
+            let mut extracted = match spool_discovered_files(
+                ExtractionRequest {
+                    root: &root,
+                    indexed_at,
+                    existing_content_hashes: existing_content_hashes.as_ref(),
+                    force: args.force,
+                    jobs: args.jobs,
+                    level,
+                },
+                &discovered.supported_targets,
+                &discovered.unsupported_targets,
+                controls,
+            ) {
+                Ok(extracted) => extracted,
+                Err(ExtractionSpoolError::Spool(error)) => {
+                    return spool_error_outcome(
+                        error,
+                        ReportOperation::Scan,
+                        mode,
+                        input,
+                        args.json,
+                    );
+                }
+                Err(ExtractionSpoolError::PoolUnavailable {
+                    requested_jobs,
+                    message,
+                }) => {
+                    return outcome(
+                        base_report(ReportStatus::Failed, ReportOperation::Scan, mode, input)
+                            .with_error(extraction_pool_unavailable_diagnostic(
+                                requested_jobs,
+                                &message,
+                            )),
+                        1,
+                        args.json,
+                    );
+                }
+            };
+            record_profile_phase(
+                &mut profile_phases,
+                "extraction_spool",
+                extraction_spool_started.elapsed(),
+            );
+            debug_assert_eq!(extracted.files_spooled, extracted.snapshot_paths.len());
+            let profile_languages = extracted.profile.languages.clone();
+            configuration_warnings.extend(
+                extracted
+                    .spool
+                    .ownership_lock_unavailable()
+                    .then(|| spool_lock_unavailable_warning(spool_dir.as_deref())),
+            );
+
+            let abort = match extracted.completion {
+                SpoolCompletion::Complete => controls.parent_exited_outcome(
+                    args.parent_pid,
+                    mode,
+                    &input,
+                    args.json,
+                    scan_started,
+                    &profile_phases,
                 ),
-                1,
-                args.json,
-            );
-        }
-    };
-    record_profile_phase(
-        &mut profile_phases,
-        "extraction_spool",
-        extraction_spool_started.elapsed(),
-    );
-    debug_assert_eq!(extracted.files_spooled, extracted.snapshot_paths.len());
-    let profile_languages = extracted.profile.languages.clone();
-    configuration_warnings.extend(
-        extracted
-            .spool
-            .ownership_lock_unavailable()
-            .then(|| spool_lock_unavailable_warning(spool_dir.as_deref())),
-    );
+                SpoolCompletion::ParentExited {
+                    observed_parent_pid,
+                } => Some(parent_exited_abort(
+                    args.parent_pid,
+                    observed_parent_pid,
+                    mode,
+                    &input,
+                    args.json,
+                    scan_started,
+                    &profile_phases,
+                )),
+            };
+            if let Some(aborted) = abort {
+                return aborted;
+            }
+            let db_existed_before_write = db.exists();
 
-    let abort = match extracted.completion {
-        SpoolCompletion::Complete => controls.parent_exited_outcome(
-            args.parent_pid,
-            mode,
-            &input,
-            args.json,
-            scan_started,
-            &profile_phases,
-        ),
-        SpoolCompletion::ParentExited {
-            observed_parent_pid,
-        } => Some(parent_exited_abort(
-            args.parent_pid,
-            observed_parent_pid,
-            mode,
-            &input,
-            args.json,
-            scan_started,
-            &profile_phases,
-        )),
-    };
-    if let Some(aborted) = abort {
-        return aborted;
-    }
-    let db_existed_before_write = db.exists();
+            let expected_producer_metadata = force_existing_metadata
+                .as_ref()
+                .or(existing_scan_metadata.as_ref())
+                .cloned();
+            let producer_generation_changed = expected_producer_metadata
+                .as_ref()
+                .is_some_and(|metadata| !producer_generation_matches(metadata));
+            if args.force && producer_generation_changed {
+                let source_error = discovered
+                    .errors
+                    .first()
+                    .map(|error| {
+                        (
+                            error.path.clone(),
+                            error.root_relative_path.clone(),
+                            error.message.clone(),
+                        )
+                    })
+                    .or_else(|| {
+                        extracted.errors.first().map(|error| {
+                            (
+                                error.path.clone(),
+                                error.root_relative_path.clone(),
+                                error.message.clone(),
+                            )
+                        })
+                    });
+                if let Some((path, root_relative_path, message)) = source_error {
+                    return outcome(
+                        base_report(ReportStatus::Failed, ReportOperation::Scan, mode, input)
+                            .with_error(diagnostic(
+                                ReportCode::FingerprintMismatch,
+                                format!(
+                                    "force scan cannot change producer generation while source extraction failed for {root_relative_path}: {message}"
+                                ),
+                                Some(path),
+                                Some(root_relative_path.clone()),
+                                false,
+                                json!({
+                                    "path": root_relative_path,
+                                    "action": "resolve source errors and retry `julie-extract scan --force`"
+                                }),
+                            ))
+                            .with_profile(scan_profile(
+                                scan_started,
+                                &profile_phases,
+                                &profile_languages,
+                            )),
+                        3,
+                        args.json,
+                    );
+                }
+            }
+            let metadata = if should_rebuild_db {
+                new_artifact_metadata(&root, None)
+            } else {
+                force_existing_metadata
+                    .or(existing_scan_metadata)
+                    .map(|metadata| refreshed_metadata(metadata, &root))
+                    .unwrap_or_else(|| new_artifact_metadata(&root, None))
+            };
 
-    let expected_producer_metadata = force_existing_metadata
-        .as_ref()
-        .or(existing_scan_metadata.as_ref())
-        .cloned();
-    let producer_generation_changed = expected_producer_metadata
-        .as_ref()
-        .is_some_and(|metadata| !producer_generation_matches(metadata));
-    if args.force && producer_generation_changed {
-        let source_error = discovered
-            .errors
-            .first()
-            .map(|error| {
-                (
-                    error.path.clone(),
-                    error.root_relative_path.clone(),
-                    error.message.clone(),
-                )
-            })
-            .or_else(|| {
-                extracted.errors.first().map(|error| {
-                    (
-                        error.path.clone(),
-                        error.root_relative_path.clone(),
-                        error.message.clone(),
-                    )
-                })
-            });
-        if let Some((path, root_relative_path, message)) = source_error {
-            return outcome(
-                base_report(ReportStatus::Failed, ReportOperation::Scan, mode, input)
-                    .with_error(diagnostic(
-                        ReportCode::FingerprintMismatch,
-                        format!(
-                            "force scan cannot change producer generation while source extraction failed for {root_relative_path}: {message}"
-                        ),
-                        Some(path),
-                        Some(root_relative_path.clone()),
-                        false,
-                        json!({
-                            "path": root_relative_path,
-                            "action": "resolve source errors and retry `julie-extract scan --force`"
-                        }),
-                    ))
-                    .with_profile(scan_profile(
-                        scan_started,
-                        &profile_phases,
-                        &profile_languages,
-                    )),
-                3,
-                args.json,
-            );
-        }
-    }
-    let metadata = if should_rebuild_db {
-        new_artifact_metadata(&root, None)
-    } else {
-        force_existing_metadata
-            .or(existing_scan_metadata)
-            .map(|metadata| refreshed_metadata(metadata, &root))
-            .unwrap_or_else(|| new_artifact_metadata(&root, None))
-    };
-
-    let writer_open_started = Instant::now();
-    controls.enter_phase("writer_open");
-    match ArtifactWriter::open_path(&db, metadata) {
-        Ok(mut writer) => {
+            let writer_open_started = Instant::now();
+            controls.enter_phase("writer_open");
+            let mut writer = match ArtifactWriter::open_path(&db, metadata) {
+                Ok(writer) => writer,
+                Err(error) => {
+                    record_profile_phase(
+                        &mut profile_phases,
+                        "writer_open",
+                        writer_open_started.elapsed(),
+                    );
+                    return outcome(
+                        base_report(ReportStatus::Failed, ReportOperation::Scan, mode, input)
+                            .with_error(diagnostic(
+                                ReportCode::DbOpenFailed,
+                                format!("could not create SQLite artifact: {error}"),
+                                Some(display_path(&db)),
+                                None,
+                                true,
+                                json!({}),
+                            ))
+                            .with_profile(scan_profile(
+                                scan_started,
+                                &profile_phases,
+                                &profile_languages,
+                            )),
+                        1,
+                        args.json,
+                    );
+                }
+            };
             if should_rebuild_db {
                 let metadata = expected_producer_metadata
                     .as_ref()
@@ -497,7 +559,7 @@ fn scan_collecting_warnings(
             writer.stage_index_level(level.metadata_value());
             let artifact_write_started = Instant::now();
             controls.enter_phase("artifact_write");
-            match writer.write_scan_spooled_preserving_missing_paths(
+            let write_result = match writer.write_scan_spooled_preserving_missing_paths(
                 revision_input(
                     WriteOperation::Scan,
                     Some(if args.force {
@@ -511,113 +573,14 @@ fn scan_collecting_warnings(
                 &preserved_missing_paths,
                 extracted.spool.file_spool_mut(),
             ) {
-                Ok(write_result) => {
-                    record_profile_phase(
-                        &mut profile_phases,
-                        "artifact_write",
-                        artifact_write_started.elapsed(),
-                    );
-                    record_write_phase_profile(&mut profile_phases, &write_result.phases);
-                    let capability_rows_written = writer.last_capability_rows_written();
-                    let connection = writer.connection();
-                    let has_source_errors =
-                        !extracted.errors.is_empty() || !discovered.errors.is_empty();
-                    let report_started = Instant::now();
-                    let totals = table_totals(connection, args.json);
-                    let artifact = match artifact_report_from_connection(&db, connection) {
-                        Ok(artifact) => artifact,
-                        Err(error) => {
-                            return outcome(
-                                base_report(
-                                    ReportStatus::Failed,
-                                    ReportOperation::Scan,
-                                    mode,
-                                    input,
-                                )
-                                .with_error(error.diagnostic)
-                                .with_profile(scan_profile(
-                                    scan_started,
-                                    &profile_phases,
-                                    &profile_languages,
-                                )),
-                                error.exit_code,
-                                args.json,
-                            );
-                        }
-                    };
-                    let status = if has_source_errors {
-                        ReportStatus::Partial
-                    } else if write_result.revision_id.is_some()
-                        || should_rebuild_db
-                        || !db_existed_before_write
-                        || capability_rows_written.has_rows()
-                    {
-                        ReportStatus::Ok
-                    } else {
-                        ReportStatus::NoChange
-                    };
-                    let latest_revision_id = latest_revision_id(connection);
-                    let file_rows = scan_file_row_attribution(connection, args.json);
-                    record_profile_phase(
-                        &mut profile_phases,
-                        "report_queries",
-                        report_started.elapsed(),
-                    );
-                    let mut report = base_report(status, ReportOperation::Scan, mode, input)
-                        .with_artifact(artifact)
-                        .with_revision(ReportRevision {
-                            latest_revision_id,
-                            created_revision_id: write_result.revision_id,
-                        })
-                        .with_totals(totals)
-                        .with_profile(scan_profile(
-                            scan_started,
-                            &profile_phases,
-                            &profile_languages,
-                        ));
-                    for conflict in crate::reports::reference_site_conflict_diagnostics(
-                        &write_result.reference_site_conflicts,
-                        Some(&root),
-                    ) {
-                        report = report.with_warning(conflict);
-                    }
-                    report.counts.files_scanned =
-                        (discovered.supported_targets.len() + discovered.unsupported_files) as i64;
-                    report.counts.files_changed = write_result
-                        .files_changed
-                        .saturating_sub(write_result.files_deleted)
-                        as i64;
-                    report.counts.files_unchanged = write_result.files_skipped as i64;
-                    report.counts.files_unsupported = discovered.unsupported_files as i64;
-                    report.counts.files_deleted = write_result.files_deleted as i64;
-                    report.counts.files_failed =
-                        (extracted.errors.len() + discovered.errors.len()) as i64;
-                    report.counts.rows_written =
-                        rows_written_with_capabilities(&capability_rows_written, &write_result);
-                    report.counts.file_rows_truncated = file_rows.truncated;
-                    report.counts.file_rows = file_rows.rows;
-                    report
-                        .errors
-                        .extend(discovered.errors.iter().map(discovery_error_diagnostic));
-                    report
-                        .errors
-                        .extend(extracted.errors.iter().map(extract_error_diagnostic));
-                    report.warnings.extend(
-                        discovered
-                            .slow_file_skips
-                            .iter()
-                            .map(slow_file_skipped_diagnostic),
-                    );
-                    let exit_code = if has_source_errors { 1 } else { 0 };
-                    outcome(report, exit_code, args.json)
-                }
+                Ok(write_result) => write_result,
                 Err(error) => {
                     record_profile_phase(
                         &mut profile_phases,
                         "artifact_write",
                         artifact_write_started.elapsed(),
                     );
-                    write_error_outcome_with_profile(
+                    return write_error_outcome_with_profile(
                         error,
                         ReportOperation::Scan,
                         mode,
@@ -628,36 +591,108 @@ fn scan_collecting_warnings(
                             &profile_phases,
                             &profile_languages,
                         )),
-                    )
+                    );
                 }
-            }
-        }
-        Err(error) => {
+            };
             record_profile_phase(
                 &mut profile_phases,
-                "writer_open",
-                writer_open_started.elapsed(),
+                "artifact_write",
+                artifact_write_started.elapsed(),
             );
-            outcome(
+            record_write_phase_profile(&mut profile_phases, &write_result.phases);
+            (
+                writer,
+                write_result,
+                extracted.errors,
+                profile_languages,
+                db_existed_before_write,
+            )
+        };
+
+    let capability_rows_written = writer.last_capability_rows_written();
+    let connection = writer.connection();
+    let has_source_errors = !extracted_errors.is_empty() || !discovered.errors.is_empty();
+    let report_started = Instant::now();
+    let totals = table_totals(connection, args.json);
+    let artifact = match artifact_report_from_connection(&db, connection) {
+        Ok(artifact) => artifact,
+        Err(error) => {
+            return outcome(
                 base_report(ReportStatus::Failed, ReportOperation::Scan, mode, input)
-                    .with_error(diagnostic(
-                        ReportCode::DbOpenFailed,
-                        format!("could not create SQLite artifact: {error}"),
-                        Some(display_path(&db)),
-                        None,
-                        true,
-                        json!({}),
-                    ))
+                    .with_error(error.diagnostic)
                     .with_profile(scan_profile(
                         scan_started,
                         &profile_phases,
                         &profile_languages,
                     )),
-                1,
+                error.exit_code,
                 args.json,
-            )
+            );
         }
+    };
+    let status = if has_source_errors {
+        ReportStatus::Partial
+    } else if write_result.revision_id.is_some()
+        || should_rebuild_db
+        || !db_existed_before_write
+        || capability_rows_written.has_rows()
+    {
+        ReportStatus::Ok
+    } else {
+        ReportStatus::NoChange
+    };
+    let latest_revision_id = latest_revision_id(connection);
+    let file_rows = scan_file_row_attribution(connection, args.json);
+    record_profile_phase(
+        &mut profile_phases,
+        "report_queries",
+        report_started.elapsed(),
+    );
+    let mut report = base_report(status, ReportOperation::Scan, mode, input)
+        .with_artifact(artifact)
+        .with_revision(ReportRevision {
+            latest_revision_id,
+            created_revision_id: write_result.revision_id,
+        })
+        .with_totals(totals)
+        .with_profile(scan_profile(
+            scan_started,
+            &profile_phases,
+            &profile_languages,
+        ));
+    for conflict in crate::reports::reference_site_conflict_diagnostics(
+        &write_result.reference_site_conflicts,
+        Some(&root),
+    ) {
+        report = report.with_warning(conflict);
     }
+    report.counts.files_scanned =
+        (discovered.supported_targets.len() + discovered.unsupported_files) as i64;
+    report.counts.files_changed = write_result
+        .files_changed
+        .saturating_sub(write_result.files_deleted) as i64;
+    report.counts.files_unchanged = write_result.files_skipped as i64;
+    report.counts.files_unsupported = discovered.unsupported_files as i64;
+    report.counts.files_deleted = write_result.files_deleted as i64;
+    report.counts.files_failed = (extracted_errors.len() + discovered.errors.len()) as i64;
+    report.counts.rows_written =
+        rows_written_with_capabilities(&capability_rows_written, &write_result);
+    report.counts.file_rows_truncated = file_rows.truncated;
+    report.counts.file_rows = file_rows.rows;
+    report
+        .errors
+        .extend(discovered.errors.iter().map(discovery_error_diagnostic));
+    report
+        .errors
+        .extend(extracted_errors.iter().map(extract_error_diagnostic));
+    report.warnings.extend(
+        discovered
+            .slow_file_skips
+            .iter()
+            .map(slow_file_skipped_diagnostic),
+    );
+    let exit_code = if has_source_errors { 1 } else { 0 };
+    outcome(report, exit_code, args.json)
 }
 
 fn update(args: UpdateArgs) -> CommandOutcome {
@@ -724,7 +759,12 @@ fn update(args: UpdateArgs) -> CommandOutcome {
         Some(&target.root_relative_path),
     );
 
-    let existing_artifact = match existing_artifact_for_root(&db, args.strict_schema, &root) {
+    let existing_artifact = match existing_artifact_for_root_file(
+        &db,
+        args.strict_schema,
+        &root,
+        &target.root_relative_path,
+    ) {
         Ok(artifact) => artifact,
         Err(error) => {
             return outcome(
@@ -741,23 +781,24 @@ fn update(args: UpdateArgs) -> CommandOutcome {
         }
     };
 
-    let discovery = match DiscoveryPolicy::build(&root, &db, &ignore_files) {
-        Ok(discovery) => discovery,
-        Err(error) => {
-            return path_error_outcome_with_paths(
-                error,
-                ReportOperation::Update,
-                ReportMode::SingleFile,
-                args.json,
-                PathErrorInput {
-                    db_path: Some(&db),
-                    root_path: Some(&root),
-                    file_path: Some(&target.absolute_path),
-                    root_relative_path: Some(&target.root_relative_path),
-                },
-            );
-        }
-    };
+    let discovery =
+        match DiscoveryPolicy::build_for_file(&root, &db, &ignore_files, &target.absolute_path) {
+            Ok(discovery) => discovery,
+            Err(error) => {
+                return path_error_outcome_with_paths(
+                    error,
+                    ReportOperation::Update,
+                    ReportMode::SingleFile,
+                    args.json,
+                    PathErrorInput {
+                        db_path: Some(&db),
+                        root_path: Some(&root),
+                        file_path: Some(&target.absolute_path),
+                        root_relative_path: Some(&target.root_relative_path),
+                    },
+                );
+            }
+        };
 
     let language = match discovery.select_file(&target) {
         FileSelection::Supported { language } => language,
@@ -807,8 +848,8 @@ fn update(args: UpdateArgs) -> CommandOutcome {
             }
         },
     };
-    let file = match extract_artifact_file(&root, &target, language, now_rfc3339(), update_level) {
-        Ok(file) => file,
+    let snapshot = match read_source_snapshot_uncached(&target) {
+        Ok(snapshot) => snapshot,
         Err(error) => {
             return extract_error_outcome(
                 error,
@@ -817,6 +858,34 @@ fn update(args: UpdateArgs) -> CommandOutcome {
                 input,
                 args.json,
             );
+        }
+    };
+    let indexed_at = now_rfc3339();
+    let file = if existing_artifact
+        .as_ref()
+        .and_then(|artifact| artifact.existing_file_hash.as_deref())
+        == Some(snapshot.content_hash.as_str())
+    {
+        unchanged_artifact_file(&target, language, indexed_at, &snapshot)
+    } else {
+        match extract_artifact_file_from_snapshot_at(
+            &root,
+            &target,
+            language,
+            indexed_at,
+            snapshot,
+            update_level,
+        ) {
+            Ok(file) => file,
+            Err(error) => {
+                return extract_error_outcome(
+                    error,
+                    ReportOperation::Update,
+                    ReportMode::SingleFile,
+                    input,
+                    args.json,
+                );
+            }
         }
     };
     let expected_producer_metadata = existing_artifact
@@ -1552,6 +1621,366 @@ enum ExtractionSpoolError {
 impl From<ArtifactSpoolError> for ExtractionSpoolError {
     fn from(error: ArtifactSpoolError) -> Self {
         Self::Spool(error)
+    }
+}
+
+enum StreamedFileMessage {
+    Supported(Box<FileOutcome>),
+    Unsupported(Box<Result<ArtifactFile, ExtractFileError>>),
+    /// Sent only after all producer workers finish cleanly without panics or
+    /// parent-watchdog aborts. If the channel closes before receiving this
+    /// sentinel, the writer rolls back instead of committing a partial artifact.
+    Completed,
+}
+
+type StreamingScanSuccess = (
+    ArtifactWriter,
+    julie_extract_artifact::model::WriteResult,
+    Vec<ExtractFileError>,
+    BTreeMap<String, ReportLanguageProfile>,
+);
+
+/// Fresh-artifact streaming scan: runs parallel extraction (largest files first,
+/// no chunk barriers) concurrently with the SQLite bulk-load writer over a bounded
+/// channel, eliminating spool serialization/deserialization and overlapping CPU
+/// extraction with SQLite insertion.
+#[allow(clippy::too_many_arguments)]
+fn run_streaming_fresh_bulk_scan(
+    root: &Path,
+    db: &Path,
+    args: &ScanArgs,
+    discovered: &crate::discovery::DiscoverySummary,
+    level: ExtractionLevel,
+    indexed_at: String,
+    controls: ScanControls<'_>,
+    profile_phases: &mut BTreeMap<String, u64>,
+    scan_started: Instant,
+    mode: ReportMode,
+    input: &ReportInput,
+) -> Result<StreamingScanSuccess, Box<CommandOutcome>> {
+    let requested_workers = effective_extraction_workers(args.jobs);
+    let pool = select_extraction_pool(requested_workers, |threads| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .stack_size(16 * 1024 * 1024)
+            .build()
+    })
+    .map_err(|error| {
+        Box::new(outcome(
+            base_report(
+                ReportStatus::Failed,
+                ReportOperation::Scan,
+                mode,
+                input.clone(),
+            )
+            .with_error(extraction_pool_unavailable_diagnostic(
+                args.jobs,
+                &error.to_string(),
+            )),
+            1,
+            args.json,
+        ))
+    })?;
+
+    // Longest-processing-time-first ordering: schedule largest files first so
+    // giant JSON/Markdown/Rust files never stall the tail of the parallel pool.
+    let mut ordered_indices: Vec<(u64, usize)> = discovered
+        .supported_targets
+        .iter()
+        .enumerate()
+        .map(|(idx, target)| {
+            let len = std::fs::metadata(&target.target.absolute_path).map_or(0, |m| m.len());
+            (len, idx)
+        })
+        .collect();
+    ordered_indices.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
+    // Check watchdog before creating a brand-new artifact file on disk.
+    if let Some(aborted) = controls.parent_exited_outcome(
+        args.parent_pid,
+        mode,
+        input,
+        args.json,
+        scan_started,
+        profile_phases,
+    ) {
+        return Err(Box::new(aborted));
+    }
+
+    let writer_open_started = Instant::now();
+    let mut writer = match ArtifactWriter::open_path(db, new_artifact_metadata(root, None)) {
+        Ok(writer) => writer,
+        Err(error) => {
+            record_profile_phase(profile_phases, "writer_open", writer_open_started.elapsed());
+            return Err(Box::new(outcome(
+                base_report(
+                    ReportStatus::Failed,
+                    ReportOperation::Scan,
+                    mode,
+                    input.clone(),
+                )
+                .with_error(diagnostic(
+                    ReportCode::DbOpenFailed,
+                    format!("could not create SQLite artifact: {error}"),
+                    Some(display_path(db)),
+                    None,
+                    true,
+                    json!({}),
+                ))
+                .with_profile(scan_profile(
+                    scan_started,
+                    profile_phases,
+                    &BTreeMap::new(),
+                )),
+                1,
+                args.json,
+            )));
+        }
+    };
+    record_profile_phase(profile_phases, "writer_open", writer_open_started.elapsed());
+    writer.stage_capability_snapshot(artifact_capability_snapshot());
+    writer.stage_index_level(level.metadata_value());
+
+    // Emit progress phases in the documented v1 order (`extraction_spool` ->
+    // `writer_open` -> `artifact_write`): counters advance live under
+    // `extraction_spool` while streaming, then `writer_open` and `artifact_write`
+    // fire once all files have been streamed and before index build / commit.
+    controls.enter_phase("extraction_spool");
+    record_profile_phase(profile_phases, "extraction_spool", Duration::ZERO);
+    let artifact_write_started = Instant::now();
+
+    let mut profile = ScanExtractionProfile::default();
+    let mut extracted_errors = Vec::new();
+    let parent_exit = std::sync::Mutex::new(None::<SpoolCompletion>);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<StreamedFileMessage>(256);
+
+    let supported_targets = &discovered.supported_targets;
+    let unsupported_targets = &discovered.unsupported_targets;
+    let revision = revision_input(
+        WriteOperation::Scan,
+        Some(if args.force {
+            WriteMode::Force
+        } else {
+            WriteMode::Incremental
+        }),
+        root,
+    );
+
+    let write_result = std::thread::scope(|scope| {
+        let indexed_at_ref = indexed_at.as_str();
+        let ordered_ref = &ordered_indices;
+        let pool_ref = &pool;
+        let parent_exit_ref = &parent_exit;
+        scope.spawn(move || {
+            let producer_tx = tx;
+            let next_supported = std::sync::atomic::AtomicUsize::new(0);
+            let next_unsupported = std::sync::atomic::AtomicUsize::new(0);
+            let aborted = std::sync::atomic::AtomicBool::new(false);
+            // Pull strictly from the shared LPT-ordered cursor across all worker
+            // threads rather than `slice.par_iter()` recursive bisection, which
+            // would clump all largest files into the leftmost sub-slice on 1-2
+            // threads while other threads block on `sync_channel::send()`.
+            pool_ref.broadcast(|_| {
+                loop {
+                    if aborted.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
+                    if let Some(stopped) = controls.stop_requested() {
+                        aborted.store(true, std::sync::atomic::Ordering::Relaxed);
+                        if let Ok(mut guard) = parent_exit_ref.lock() {
+                            guard.get_or_insert(stopped);
+                        }
+                        return;
+                    }
+                    let pos = next_supported.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&(_, idx)) = ordered_ref.get(pos) else {
+                        break;
+                    };
+                    let supported = &supported_targets[idx];
+                    let outcome = compute_file_outcome(
+                        root,
+                        supported,
+                        indexed_at_ref,
+                        None,
+                        args.force,
+                        &|root, target, language, indexed_at, snapshot| {
+                            extract_artifact_file_from_snapshot_at(
+                                root, target, language, indexed_at, snapshot, level,
+                            )
+                        },
+                    );
+                    controls.advance(Counter::Extracted, 1);
+                    if producer_tx
+                        .send(StreamedFileMessage::Supported(Box::new(outcome)))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                loop {
+                    if aborted.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
+                    if let Some(stopped) = controls.stop_requested() {
+                        aborted.store(true, std::sync::atomic::Ordering::Relaxed);
+                        if let Ok(mut guard) = parent_exit_ref.lock() {
+                            guard.get_or_insert(stopped);
+                        }
+                        return;
+                    }
+                    let pos = next_unsupported.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(target) = unsupported_targets.get(pos) else {
+                        break;
+                    };
+                    let res = unsupported_artifact_file(target, indexed_at_ref.to_string());
+                    if producer_tx
+                        .send(StreamedFileMessage::Unsupported(Box::new(res)))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+            if !aborted.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = producer_tx.send(StreamedFileMessage::Completed);
+            }
+            drop(producer_tx);
+        });
+
+        let profile_ref = &mut profile;
+        let errors_ref = &mut extracted_errors;
+        let mut saw_completed = false;
+        let mut rx_iter = rx.into_iter();
+        let file_iter = std::iter::from_fn(move || {
+            loop {
+                match rx_iter.next() {
+                    Some(StreamedFileMessage::Supported(outcome)) => {
+                        let outcome = *outcome;
+                        {
+                            let language_profile = profile_ref.language_mut(&outcome.language);
+                            language_profile.files += 1;
+                            add_duration_ms(
+                                &mut language_profile.read_duration_ms,
+                                outcome.read_duration,
+                            );
+                            match outcome.kind {
+                                FileOutcomeKind::ReadFailed => {
+                                    language_profile.bytes += outcome.bytes;
+                                    language_profile.failed_files += 1;
+                                }
+                                FileOutcomeKind::Unchanged => {
+                                    language_profile.bytes += outcome.bytes;
+                                    language_profile.unchanged_files += 1;
+                                }
+                                FileOutcomeKind::Changed => {
+                                    language_profile.bytes += outcome.bytes;
+                                    language_profile.changed_files += 1;
+                                    add_duration_ms(
+                                        &mut language_profile.extract_duration_ms,
+                                        outcome.extract_duration,
+                                    );
+                                }
+                                FileOutcomeKind::ExtractFailed => {
+                                    language_profile.bytes += outcome.bytes;
+                                    language_profile.failed_files += 1;
+                                    add_duration_ms(
+                                        &mut language_profile.extract_duration_ms,
+                                        outcome.extract_duration,
+                                    );
+                                }
+                            }
+                        }
+                        if let Some(error) = outcome.error {
+                            errors_ref.push(error);
+                        }
+                        controls.advance(Counter::Spooled, 1);
+                        return Some(Ok(outcome.file));
+                    }
+                    Some(StreamedFileMessage::Unsupported(res)) => match *res {
+                        Ok(file) => return Some(Ok(file)),
+                        Err(error) => {
+                            errors_ref.push(error);
+                            continue;
+                        }
+                    },
+                    Some(StreamedFileMessage::Completed) => {
+                        saw_completed = true;
+                        return None;
+                    }
+                    None => {
+                        if saw_completed {
+                            return None;
+                        }
+                        saw_completed = true;
+                        return Some(Err(
+                            "extraction worker stream terminated before completion".to_string()
+                        ));
+                    }
+                }
+            }
+        });
+
+        writer.write_scan_stream(revision, file_iter, || {
+            controls.enter_phase("writer_open");
+            controls.enter_phase("artifact_write");
+        })
+    });
+
+    if let Some(SpoolCompletion::ParentExited {
+        observed_parent_pid,
+    }) = parent_exit.into_inner().ok().flatten()
+    {
+        drop(writer);
+        let _ = std::fs::remove_file(db);
+        for suffix in ["-wal", "-shm"] {
+            let mut sidecar = db.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            let _ = std::fs::remove_file(std::path::PathBuf::from(sidecar));
+        }
+        return Err(Box::new(parent_exited_abort(
+            args.parent_pid,
+            observed_parent_pid,
+            mode,
+            input,
+            args.json,
+            scan_started,
+            profile_phases,
+        )));
+    }
+    if let Some(aborted) = controls.parent_exited_outcome(
+        args.parent_pid,
+        mode,
+        input,
+        args.json,
+        scan_started,
+        profile_phases,
+    ) {
+        return Err(Box::new(aborted));
+    }
+
+    extracted_errors.sort_by(|a, b| a.root_relative_path.cmp(&b.root_relative_path));
+    record_profile_phase(
+        profile_phases,
+        "artifact_write",
+        artifact_write_started.elapsed(),
+    );
+    match write_result {
+        Ok(write_result) => {
+            record_write_phase_profile(profile_phases, &write_result.phases);
+            Ok((writer, write_result, extracted_errors, profile.languages))
+        }
+        Err(error) => Err(Box::new(write_error_outcome_with_profile(
+            error,
+            ReportOperation::Scan,
+            mode,
+            input.clone(),
+            args.json,
+            Some(scan_profile(
+                scan_started,
+                profile_phases,
+                &profile.languages,
+            )),
+        ))),
     }
 }
 
@@ -3144,8 +3573,8 @@ mod tests {
         assert_eq!(
             crate::artifact_access::ATTRIBUTION_GROUP_BY_QUERY_COUNT
                 .load(std::sync::atomic::Ordering::SeqCst),
-            14,
-            "json scan must execute all 14 GROUP BY file_id queries"
+            0,
+            "v9 json scan must use materialized file_row_counts instead of 14 GROUP BY queries"
         );
     }
 

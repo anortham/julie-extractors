@@ -1,7 +1,7 @@
 # Extracted Data Contract v4
 
-Extraction contract 4 pairs with [SQLite schema 8](sqlite-schema-v8.md).
-Schemas 5, 6, and 7 remain historical pairings.
+Extraction contract 4 pairs with [SQLite schema 9](sqlite-schema-v9.md).
+Schemas 5, 6, 7, and 8 remain historical pairings.
 
 > **2026-08-18 retirement:** this product no longer writes workspace-global
 > reference resolution. Identifier `target_symbol_id` is not stored on the
@@ -74,7 +74,8 @@ access classification leaves the key absent. Embedded expressions are
 classified against their guest-language syntax before host coordinates are
 mapped. Existing metadata keys remain unchanged.
 
-This additive optional key keeps extraction contract v4 and SQLite schema v8.
+This additive optional key keeps extraction contract v4 (first shipped with
+SQLite schema v8 and carried unchanged into v9).
 Per-language support and fixture evidence are recorded in
 `fixtures/extraction/capabilities.json` and `docs/languages/`.
 

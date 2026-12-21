@@ -207,7 +207,7 @@ evidence does not replace fixture-backed assertions.
   changes.
 - Update `docs/contracts/extracted-data-v4.md` when a new row domain or support
   label is introduced.
-- Update `docs/contracts/sqlite-schema-v8.md` and `docs/contracts/reports.md`
+- Update `docs/contracts/sqlite-schema-v9.md` and `docs/contracts/reports.md`
   before changing SQLite artifact or report shape. SQLite is the only durable
   output.
 - Update `docs/testing-strategy.md` before changing test-tier behavior.

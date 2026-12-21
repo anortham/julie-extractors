@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SQLITE_SCHEMA_VERSION: i64 = 8;
+pub const SQLITE_SCHEMA_VERSION: i64 = 9;
 pub const EXTRACT_CONTRACT_VERSION: i64 = 4;
 
 pub fn create_schema(conn: &Connection) -> rusqlite::Result<()> {
@@ -23,7 +23,11 @@ fn drop_retired_secondary_indexes(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "DROP INDEX IF EXISTS idx_reference_sites_span;
          DROP INDEX IF EXISTS idx_identifiers_path;
-         DROP INDEX IF EXISTS idx_identifiers_file_line_name;",
+         DROP INDEX IF EXISTS idx_identifiers_file_line_name;
+         DROP INDEX IF EXISTS idx_files_path;
+         DROP INDEX IF EXISTS idx_source_regions_export_order;
+         DROP INDEX IF EXISTS idx_structural_facts_export_order;
+         DROP INDEX IF EXISTS idx_complexity_metrics_export_order;",
     )
 }
 
@@ -32,6 +36,21 @@ fn drop_retired_secondary_indexes(conn: &Connection) -> rusqlite::Result<()> {
 /// of maintaining every one of them per inserted row. Idempotent.
 pub fn create_secondary_indexes(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA_INDEXES_SQL)
+}
+
+/// Drops triggers that are redundant during a fresh-artifact bulk load.
+///
+/// `reference_sites_identity_guard` is `BEFORE INSERT ... WHEN EXISTS (...) BEGIN SELECT RAISE(IGNORE); END`,
+/// which is semantically identical to `INSERT OR IGNORE` on the `reference_site_id` PRIMARY KEY
+/// (first write wins) while `claim_reference_site` already arbitrates per-file conflicts in Rust.
+/// Recreated inside the same transaction by [`create_bulk_load_triggers`] before commit.
+pub fn drop_bulk_load_triggers(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("DROP TRIGGER IF EXISTS reference_sites_identity_guard;")
+}
+
+/// Restores triggers dropped by [`drop_bulk_load_triggers`]. Idempotent.
+pub fn create_bulk_load_triggers(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(REFERENCE_SITES_IDENTITY_GUARD_SQL)
 }
 
 /// Drops every index [`create_secondary_indexes`] creates, leaving the implicit
@@ -137,8 +156,27 @@ CREATE TABLE IF NOT EXISTS files (
   FOREIGN KEY (last_revision_id) REFERENCES extraction_revisions(revision_id)
 );
 
+CREATE TABLE IF NOT EXISTS file_row_counts (
+  file_id TEXT PRIMARY KEY,
+  symbols INTEGER NOT NULL DEFAULT 0,
+  symbol_annotations INTEGER NOT NULL DEFAULT 0,
+  reference_sites INTEGER NOT NULL DEFAULT 0,
+  identifiers INTEGER NOT NULL DEFAULT 0,
+  relationships INTEGER NOT NULL DEFAULT 0,
+  pending_relationships INTEGER NOT NULL DEFAULT 0,
+  type_facts INTEGER NOT NULL DEFAULT 0,
+  type_argument_usages INTEGER NOT NULL DEFAULT 0,
+  type_arguments INTEGER NOT NULL DEFAULT 0,
+  literals INTEGER NOT NULL DEFAULT 0,
+  source_regions INTEGER NOT NULL DEFAULT 0,
+  structural_facts INTEGER NOT NULL DEFAULT 0,
+  complexity_metrics INTEGER NOT NULL DEFAULT 0,
+  parse_diagnostics INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (file_id) REFERENCES files(file_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS symbols (
-  symbol_id TEXT PRIMARY KEY,
+  symbol_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
   language TEXT NOT NULL,
@@ -173,7 +211,7 @@ CREATE TABLE IF NOT EXISTS symbols (
 );
 
 CREATE TABLE IF NOT EXISTS symbol_annotations (
-  annotation_id TEXT PRIMARY KEY,
+  annotation_id TEXT NOT NULL,
   symbol_id TEXT NOT NULL,
   annotation TEXT NOT NULL,
   annotation_key TEXT NOT NULL,
@@ -184,7 +222,7 @@ CREATE TABLE IF NOT EXISTS symbol_annotations (
 );
 
 CREATE TABLE IF NOT EXISTS reference_sites (
-  reference_site_id TEXT PRIMARY KEY,
+  reference_site_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
   language TEXT NOT NULL,
@@ -225,7 +263,7 @@ CREATE TABLE IF NOT EXISTS reference_sites (
 );
 
 CREATE TABLE IF NOT EXISTS identifiers (
-  identifier_id TEXT PRIMARY KEY,
+  identifier_id TEXT NOT NULL,
   reference_site_id TEXT,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
@@ -248,7 +286,7 @@ CREATE TABLE IF NOT EXISTS identifiers (
 );
 
 CREATE TABLE IF NOT EXISTS relationships (
-  relationship_id TEXT PRIMARY KEY,
+  relationship_id TEXT NOT NULL,
   reference_site_id TEXT NOT NULL,
   from_symbol_id TEXT NOT NULL,
   to_symbol_id TEXT NOT NULL,
@@ -270,7 +308,7 @@ CREATE TABLE IF NOT EXISTS relationships (
 );
 
 CREATE TABLE IF NOT EXISTS pending_relationships (
-  pending_relationship_id TEXT PRIMARY KEY,
+  pending_relationship_id TEXT NOT NULL,
   reference_site_id TEXT NOT NULL,
   from_symbol_id TEXT NOT NULL,
   caller_scope_symbol_id TEXT,
@@ -328,7 +366,7 @@ BEGIN
 END;
 
 CREATE TABLE IF NOT EXISTS type_facts (
-  type_fact_id TEXT PRIMARY KEY,
+  type_fact_id TEXT NOT NULL,
   symbol_id TEXT NOT NULL,
   language TEXT NOT NULL,
   resolved_type TEXT NOT NULL,
@@ -340,7 +378,7 @@ CREATE TABLE IF NOT EXISTS type_facts (
 );
 
 CREATE TABLE IF NOT EXISTS type_argument_usages (
-  usage_id TEXT PRIMARY KEY,
+  usage_id TEXT NOT NULL,
   identifier_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
@@ -351,7 +389,7 @@ CREATE TABLE IF NOT EXISTS type_argument_usages (
 );
 
 CREATE TABLE IF NOT EXISTS type_arguments (
-  type_argument_id TEXT PRIMARY KEY,
+  type_argument_id TEXT NOT NULL,
   usage_id TEXT NOT NULL,
   parent_type_argument_id TEXT,
   ordinal INTEGER NOT NULL,
@@ -361,7 +399,7 @@ CREATE TABLE IF NOT EXISTS type_arguments (
 );
 
 CREATE TABLE IF NOT EXISTS literals (
-  literal_id TEXT PRIMARY KEY,
+  literal_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
   language TEXT NOT NULL,
@@ -383,7 +421,7 @@ CREATE TABLE IF NOT EXISTS literals (
 );
 
 CREATE TABLE IF NOT EXISTS source_regions (
-  source_region_id TEXT PRIMARY KEY,
+  source_region_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
   language TEXT NOT NULL,
@@ -401,7 +439,7 @@ CREATE TABLE IF NOT EXISTS source_regions (
 );
 
 CREATE TABLE IF NOT EXISTS structural_facts (
-  structural_fact_id TEXT PRIMARY KEY,
+  structural_fact_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
   language TEXT NOT NULL,
@@ -422,7 +460,7 @@ CREATE TABLE IF NOT EXISTS structural_facts (
 );
 
 CREATE TABLE IF NOT EXISTS complexity_metrics (
-  complexity_metric_id TEXT PRIMARY KEY,
+  complexity_metric_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
   language TEXT NOT NULL,
@@ -447,7 +485,7 @@ CREATE TABLE IF NOT EXISTS complexity_metrics (
 );
 
 CREATE TABLE IF NOT EXISTS parse_diagnostics (
-  diagnostic_id TEXT PRIMARY KEY,
+  diagnostic_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   path TEXT NOT NULL,
   language TEXT NOT NULL,
@@ -502,9 +540,36 @@ CREATE TABLE IF NOT EXISTS language_capability_gaps (
 );
 "#;
 
+const REFERENCE_SITES_IDENTITY_GUARD_SQL: &str = r#"
+CREATE TRIGGER IF NOT EXISTS reference_sites_identity_guard
+BEFORE INSERT ON reference_sites
+WHEN EXISTS (
+  SELECT 1
+  FROM reference_sites AS existing
+  WHERE existing.reference_site_id = NEW.reference_site_id
+    AND (
+      existing.file_id IS NOT NEW.file_id
+      OR existing.path IS NOT NEW.path
+      OR existing.language IS NOT NEW.language
+      OR existing.containing_symbol_id IS NOT NEW.containing_symbol_id
+      OR existing.start_line IS NOT NEW.start_line
+      OR existing.start_column IS NOT NEW.start_column
+      OR existing.end_line IS NOT NEW.end_line
+      OR existing.end_column IS NOT NEW.end_column
+      OR existing.start_byte IS NOT NEW.start_byte
+      OR existing.end_byte IS NOT NEW.end_byte
+      OR existing.is_exact IS NOT NEW.is_exact
+      OR existing.provenance IS NOT NEW.provenance
+    )
+)
+BEGIN
+  SELECT RAISE(IGNORE);
+END;
+"#;
+
 const SCHEMA_INDEXES_SQL: &str = r#"
-CREATE INDEX IF NOT EXISTS idx_files_path ON files(path);
 CREATE INDEX IF NOT EXISTS idx_files_language ON files(language);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_symbols_pk ON symbols(symbol_id);
 CREATE INDEX IF NOT EXISTS idx_symbols_path ON symbols(path);
 CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_id);
 CREATE INDEX IF NOT EXISTS idx_symbols_name_kind ON symbols(name, kind);
@@ -512,9 +577,11 @@ CREATE INDEX IF NOT EXISTS idx_symbols_parent ON symbols(parent_symbol_id);
 CREATE INDEX IF NOT EXISTS idx_symbols_is_test ON symbols(is_test);
 CREATE INDEX IF NOT EXISTS idx_symbols_test_container ON symbols(test_container);
 CREATE INDEX IF NOT EXISTS idx_symbols_test_lifecycle ON symbols(test_lifecycle);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reference_sites_pk ON reference_sites(reference_site_id);
 CREATE INDEX IF NOT EXISTS idx_reference_sites_file ON reference_sites(file_id);
 CREATE INDEX IF NOT EXISTS idx_reference_sites_containing_symbol
   ON reference_sites(containing_symbol_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_identifiers_pk ON identifiers(identifier_id);
 CREATE INDEX IF NOT EXISTS idx_identifiers_file ON identifiers(file_id);
 CREATE INDEX IF NOT EXISTS idx_identifiers_name_kind ON identifiers(name, kind);
 CREATE INDEX IF NOT EXISTS idx_identifiers_containing ON identifiers(containing_symbol_id);
@@ -531,22 +598,21 @@ CREATE INDEX IF NOT EXISTS idx_pending_caller_scope ON pending_relationships(cal
 CREATE INDEX IF NOT EXISTS idx_pending_reference_site ON pending_relationships(reference_site_id);
 CREATE INDEX IF NOT EXISTS idx_type_facts_symbol ON type_facts(symbol_id);
 CREATE INDEX IF NOT EXISTS idx_symbol_annotations_symbol ON symbol_annotations(symbol_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_type_argument_usages_pk ON type_argument_usages(usage_id);
 CREATE INDEX IF NOT EXISTS idx_type_argument_usages_identifier ON type_argument_usages(identifier_id);
 CREATE INDEX IF NOT EXISTS idx_type_argument_usages_file ON type_argument_usages(file_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_type_arguments_pk ON type_arguments(type_argument_id);
 CREATE INDEX IF NOT EXISTS idx_type_arguments_usage ON type_arguments(usage_id);
 CREATE INDEX IF NOT EXISTS idx_type_arguments_parent ON type_arguments(parent_type_argument_id);
 CREATE INDEX IF NOT EXISTS idx_literals_file ON literals(file_id);
 CREATE INDEX IF NOT EXISTS idx_literals_containing_symbol ON literals(containing_symbol_id);
 CREATE INDEX IF NOT EXISTS idx_source_regions_file_span ON source_regions(file_id, start_byte, end_byte);
-CREATE INDEX IF NOT EXISTS idx_source_regions_export_order ON source_regions(path, start_byte, end_byte, kind, source_region_id);
 CREATE INDEX IF NOT EXISTS idx_source_regions_kind_file ON source_regions(kind, file_id, start_byte);
 CREATE INDEX IF NOT EXISTS idx_source_regions_symbol ON source_regions(containing_symbol_id);
 CREATE INDEX IF NOT EXISTS idx_structural_facts_file_span ON structural_facts(file_id, start_byte, end_byte);
-CREATE INDEX IF NOT EXISTS idx_structural_facts_export_order ON structural_facts(path, start_byte, end_byte, pattern_id, capture_name, structural_fact_id);
 CREATE INDEX IF NOT EXISTS idx_structural_facts_pattern_language_path ON structural_facts(pattern_id, language, path);
 CREATE INDEX IF NOT EXISTS idx_structural_facts_symbol ON structural_facts(containing_symbol_id);
 CREATE INDEX IF NOT EXISTS idx_complexity_metrics_file_scope ON complexity_metrics(file_id, scope, start_byte);
-CREATE INDEX IF NOT EXISTS idx_complexity_metrics_export_order ON complexity_metrics(path, start_byte, end_byte, scope, symbol_id, complexity_metric_id);
 CREATE INDEX IF NOT EXISTS idx_complexity_metrics_scope_language ON complexity_metrics(scope, language, path);
 CREATE INDEX IF NOT EXISTS idx_complexity_metrics_symbol ON complexity_metrics(symbol_id);
 CREATE INDEX IF NOT EXISTS idx_diagnostics_path ON parse_diagnostics(path);

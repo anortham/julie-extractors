@@ -4,8 +4,8 @@ use super::helpers::{UseLeaf, extract_impl_target_names, push_path_segments, use
 /// - Type references in fields
 /// - Function calls
 use crate::base::{
-    LocalTargetResolution, Relationship, RelationshipKind, ScopedSymbolIndex, Symbol, SymbolKind,
-    UnresolvedTarget,
+    ContainingSymbolIndex, LocalTargetResolution, Relationship, RelationshipKind,
+    ScopedSymbolIndex, Symbol, SymbolKind, UnresolvedTarget,
 };
 use crate::rust::RustExtractor;
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
@@ -22,6 +22,7 @@ pub(super) fn extract_relationships(
     let symbol_map: HashMap<String, &Symbol> =
         crate::base::ScopedSymbolIndex::unique_symbol_map(symbols);
     let symbol_index = ScopedSymbolIndex::new(symbols);
+    let containing_symbols = extractor.base.containing_symbol_index(symbols);
 
     walk_tree_for_relationships(
         extractor,
@@ -29,18 +30,21 @@ pub(super) fn extract_relationships(
         &symbol_map,
         symbols,
         &symbol_index,
+        &containing_symbols,
         &mut relationships,
         0,
     );
     relationships
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk_tree_for_relationships(
     extractor: &mut RustExtractor,
     node: Node,
     symbol_map: &HashMap<String, &Symbol>,
     symbols: &[Symbol],
     symbol_index: &ScopedSymbolIndex<'_>,
+    containing_symbols: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
     depth: u32,
 ) {
@@ -59,13 +63,31 @@ fn walk_tree_for_relationships(
             extract_type_relationships(extractor, node, symbol_map, relationships);
         }
         "call_expression" => {
-            extract_call_relationships(extractor, node, symbols, symbol_index, relationships);
+            extract_call_relationships(
+                extractor,
+                node,
+                symbol_index,
+                containing_symbols,
+                relationships,
+            );
         }
         "identifier" => {
-            extract_macro_token_call(extractor, node, symbols, symbol_index, relationships);
+            extract_macro_token_call(
+                extractor,
+                node,
+                symbol_index,
+                containing_symbols,
+                relationships,
+            );
         }
         "macro_invocation" => {
-            extract_macro_invocation_call(extractor, node, symbols, symbol_index, relationships);
+            extract_macro_invocation_call(
+                extractor,
+                node,
+                symbol_index,
+                containing_symbols,
+                relationships,
+            );
         }
         "use_declaration" | "extern_crate_declaration" => {
             extract_use_import_relationship(extractor, node, symbols);
@@ -85,6 +107,7 @@ fn walk_tree_for_relationships(
             symbol_map,
             symbols,
             symbol_index,
+            containing_symbols,
             relationships,
             child_depth,
         );
@@ -334,8 +357,8 @@ fn extract_field_type_references(
 fn extract_call_relationships(
     extractor: &mut RustExtractor,
     node: Node,
-    symbols: &[Symbol],
     symbol_index: &ScopedSymbolIndex<'_>,
+    containing_symbols: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     let function_node = node.child_by_field_name("function").map(|function| {
@@ -368,8 +391,8 @@ fn extract_call_relationships(
                     node,
                     &method_name,
                     target,
-                    symbols,
                     symbol_index,
+                    containing_symbols,
                     relationships,
                 );
             }
@@ -382,8 +405,8 @@ fn extract_call_relationships(
                 node,
                 &function_name,
                 UnresolvedTarget::simple(function_name.clone()),
-                symbols,
                 symbol_index,
+                containing_symbols,
                 relationships,
             );
         }
@@ -397,8 +420,8 @@ fn extract_call_relationships(
                 node,
                 &function_name,
                 target,
-                symbols,
                 symbol_index,
+                containing_symbols,
                 relationships,
             );
         }
@@ -408,8 +431,8 @@ fn extract_call_relationships(
 fn extract_macro_token_call(
     extractor: &mut RustExtractor,
     node: Node,
-    symbols: &[Symbol],
     symbol_index: &ScopedSymbolIndex<'_>,
+    containing_symbols: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     let Some(call) = super::helpers::macro_token_call(extractor.get_base_mut(), node) else {
@@ -433,8 +456,8 @@ fn extract_macro_token_call(
         node,
         &call.name,
         target,
-        symbols,
         symbol_index,
+        containing_symbols,
         relationships,
     );
 }
@@ -483,8 +506,8 @@ const STD_MACROS: &[&str] = &[
 fn extract_macro_invocation_call(
     extractor: &mut RustExtractor,
     node: Node,
-    symbols: &[Symbol],
     symbol_index: &ScopedSymbolIndex<'_>,
+    containing_symbols: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     let Some(macro_path) = node.child_by_field_name("macro") else {
@@ -493,11 +516,7 @@ fn extract_macro_invocation_call(
     let Some(target) = scoped_identifier_to_unresolved_target(extractor, macro_path) else {
         return;
     };
-    let Some(caller) = extractor
-        .get_base_mut()
-        .find_containing_symbol(&node, symbols)
-        .cloned()
-    else {
+    let Some(caller) = containing_symbols.find(node).cloned() else {
         return;
     };
     if target.namespace_path.is_empty() {
@@ -579,15 +598,11 @@ fn handle_call_target(
     call_node: Node,
     callee_name: &str,
     unresolved_target: UnresolvedTarget,
-    symbols: &[Symbol],
     symbol_index: &ScopedSymbolIndex<'_>,
+    containing_symbols: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
-    let caller = extractor
-        .get_base_mut()
-        .find_containing_symbol(&call_node, symbols)
-        .cloned();
-    let Some(caller) = caller else {
+    let Some(caller) = containing_symbols.find(call_node).cloned() else {
         return;
     };
 

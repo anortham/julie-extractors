@@ -382,6 +382,39 @@ fn fresh_path_scan_inserts_without_secondary_indexes_and_restores_them() {
         .unwrap();
 
     assert_eq!(secondary_index_names(writer.connection()), expected_indexes);
+    let trigger_exists: bool = writer
+        .connection()
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'reference_sites_identity_guard')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        trigger_exists,
+        "bulk load must restore reference_sites_identity_guard before commit"
+    );
+    assert_eq!(
+        pragma_i64(writer.connection(), "threads"),
+        0,
+        "bulk load must restore PRAGMA threads to 0 after commit"
+    );
+    assert_eq!(
+        pragma_text(writer.connection(), "locking_mode").to_lowercase(),
+        "normal",
+        "bulk load must restore locking_mode to NORMAL after commit"
+    );
+    let fk_violations: usize = writer
+        .connection()
+        .prepare("PRAGMA foreign_key_check")
+        .unwrap()
+        .query_map([], |_| Ok(()))
+        .unwrap()
+        .count();
+    assert_eq!(
+        fk_violations, 0,
+        "bulk load must commit zero foreign-key violations"
+    );
     assert_eq!(
         pragma_text(writer.connection(), "journal_mode").to_lowercase(),
         "wal"
@@ -397,10 +430,11 @@ fn fresh_path_scan_inserts_without_secondary_indexes_and_restores_them() {
 }
 
 #[test]
-fn dropping_indexes_with_deferred_foreign_keys_on_would_scan_every_referencing_table() {
-    // Pins the mechanism the bulk load has to avoid. This is the exact state the load
-    // used to insert 2.58M symbol rows in, and `symbols` is its own child through
-    // `parent_symbol_id`, so one of these scans ran over the table being filled.
+fn dropping_indexes_with_deferred_foreign_keys_on_requires_disabling_foreign_keys() {
+    // In Schema v9, dropping secondary indexes also drops the deferred UNIQUE
+    // parent-key indexes (`idx_symbols_pk`, etc.), so SQLite rejects any symbol
+    // insert while `foreign_keys = ON`. This proves why `begin_bulk_load` must
+    // disable `foreign_keys` until `create_secondary_indexes` restores them.
     let connection = Connection::open_in_memory().unwrap();
     julie_extract_artifact::schema::create_schema(&connection).unwrap();
     julie_extract_artifact::schema::drop_secondary_indexes(&connection).unwrap();
@@ -412,9 +446,17 @@ fn dropping_indexes_with_deferred_foreign_keys_on_would_scan_every_referencing_t
         .pragma_update(None, "defer_foreign_keys", "ON")
         .unwrap();
 
+    let err = connection
+        .prepare(
+            "EXPLAIN QUERY PLAN INSERT INTO symbols \
+             (symbol_id, file_id, path, language, name, kind, start_line, start_column, \
+              end_line, end_column, start_byte, end_byte) \
+             VALUES ('s', 'f', 'a.rs', 'rust', 'n', 'function', 1, 0, 1, 1, 0, 1)",
+        )
+        .unwrap_err();
     assert!(
-        symbol_insert_scan_count(&connection) > 0,
-        "if this stops scanning, the reason the bulk load disables foreign keys is gone"
+        err.to_string().contains("foreign key mismatch"),
+        "expected foreign key mismatch with deferred PK index dropped, got: {err}"
     );
 }
 
@@ -3644,4 +3686,54 @@ fn index_exists(conn: &Connection, name: &str) -> bool {
         |_| Ok(()),
     )
     .is_ok()
+}
+
+#[test]
+fn aborted_streaming_bulk_load_rolls_back_without_committing_partial_rows() {
+    let temp_dir = unique_temp_dir("streaming-abort-rollback");
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let db_path = temp_dir.join("artifact.sqlite");
+
+    let mut writer = ArtifactWriter::open_path(&db_path, artifact_metadata()).unwrap();
+    assert!(writer.bulk_load_eligible());
+
+    let stream = vec![
+        Ok(file_with_all_rows("file-a", "src/a.rs", "hash-a")),
+        Err("simulated worker panic".to_string()),
+    ];
+    let err = writer
+        .write_scan_stream(
+            revision(WriteOperation::Scan, Some(WriteMode::Incremental)),
+            stream,
+            || panic!("on_stream_drained must not run when stream aborts"),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, ArtifactWriteError::StreamAborted { .. }),
+        "expected StreamAborted, got: {err}"
+    );
+    let file_count: i64 = writer
+        .connection()
+        .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
+        .unwrap();
+    let rev_count: i64 = writer
+        .connection()
+        .query_row("SELECT COUNT(*) FROM extraction_revisions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(file_count, 0, "aborted stream must commit zero files");
+    assert_eq!(rev_count, 0, "aborted stream must commit zero revisions");
+    assert_eq!(
+        pragma_text(writer.connection(), "journal_mode").to_lowercase(),
+        "wal"
+    );
+    assert_eq!(
+        pragma_text(writer.connection(), "locking_mode").to_lowercase(),
+        "normal"
+    );
+    assert_eq!(pragma_i64(writer.connection(), "foreign_keys"), 1);
+
+    drop(writer);
+    std::fs::remove_dir_all(temp_dir).unwrap();
 }

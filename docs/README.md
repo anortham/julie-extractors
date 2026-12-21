@@ -10,7 +10,7 @@ artifact; JSON is command output.
 ## Current contracts
 
 - [Extraction contract v4](contracts/extracted-data-v4.md)
-- [SQLite artifact schema v8](contracts/sqlite-schema-v8.md)
+- [SQLite artifact schema v9](contracts/sqlite-schema-v9.md)
 - [Progress file v1](contracts/progress-file-v1.md)
 - [Test evidence v1](contracts/test-evidence-v1.md)
 

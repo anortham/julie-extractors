@@ -31,6 +31,17 @@ fn collect(node: Node, content: &str, parser: &mut Parser, trees: &mut Vec<Tree>
         return;
     }
     if matches!(node.kind(), "inline" | "pipe_table_cell") {
+        // Every inline symbol (links, images, autolinks, reference links,
+        // footnotes, nested-bracket links) requires `[` or `<`. Plain text
+        // cells/paragraphs cannot produce any inline symbol, so skip invoking
+        // the inline tree-sitter parser on them.
+        let slice = content
+            .as_bytes()
+            .get(node.start_byte()..node.end_byte())
+            .unwrap_or_default();
+        if !slice.iter().any(|&b| b == b'[' || b == b'<') {
+            return;
+        }
         if parser.set_included_ranges(&inline_ranges(node)).is_ok()
             && let Some(tree) = parser.parse(content, None)
         {
