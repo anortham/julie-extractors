@@ -4508,6 +4508,40 @@ fn fresh_scan_succeeds_when_system_temp_dir_is_missing() {
 }
 
 #[test]
+fn force_scan_cleans_up_when_system_temp_dir_is_missing() {
+    let fixture = FixtureRoot::with_file("src/seed.rs", "pub fn seed() {}\n");
+    let db = fixture.path("artifact.sqlite");
+    let args = [
+        "scan",
+        "--root",
+        fixture.root_str(),
+        "--db",
+        path_str(&db),
+        "--json",
+    ];
+    assert_success(julie_extract(&args));
+    let missing = fixture.path("missing");
+    let entries = || {
+        std::fs::read_dir(&fixture.root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let before = entries();
+    let output = Command::new(env!("CARGO_BIN_EXE_julie-extract"))
+        .args(args)
+        .arg("--force")
+        .env("TMP", &missing)
+        .env("TEMP", &missing)
+        .env("TMPDIR", &missing)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(entries(), before);
+    assert_eq!(table_count(&db, "files"), 1);
+}
+
+#[test]
 fn force_scan_succeeds_when_temp_dir_fails_in_sqlite_after_probe() {
     let fixture = FixtureRoot::with_file("src/seed.rs", "pub fn seed() -> i32 { 0 }\n");
     // 70 files crosses FORCE_BULK_REWRITE_THRESHOLD (64), exercising the

@@ -169,6 +169,7 @@ fn scan_collecting_warnings(
     };
     let controls = ScanControls {
         spool_dir: spool_dir.as_deref(),
+        artifact_dir: db.parent(),
         progress: progress.as_ref(),
         watchdog: watchdog.as_ref(),
     };
@@ -1484,6 +1485,7 @@ fn languages(args: LanguagesArgs) -> CommandOutcome {
 /// else — no file, no thread, no syscall.
 #[derive(Clone, Copy, Default)]
 struct ScanControls<'a> {
+    artifact_dir: Option<&'a Path>,
     spool_dir: Option<&'a Path>,
     progress: Option<&'a ScanProgress>,
     watchdog: Option<&'a ParentWatchdog>,
@@ -2707,7 +2709,7 @@ fn extract_supported_files_to_spool(
     ) -> Result<ArtifactFile, ExtractFileError>
     + Sync,
 ) -> Result<SpooledExtractedFiles, ExtractionSpoolError> {
-    let mut spool = create_scan_spool(controls.spool_dir)?;
+    let mut spool = create_scan_spool(controls.spool_dir, controls.artifact_dir)?;
     let mut snapshot_paths = Vec::with_capacity(targets.len());
     let mut errors = Vec::new();
     let mut profile = ScanExtractionProfile::default();

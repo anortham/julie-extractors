@@ -70,6 +70,7 @@ pub(crate) enum SpoolOwner {
 pub(crate) struct ScanSpool {
     spool: ArtifactFileSpool,
     sentinel: Option<SpoolSentinel>,
+    fallback_dir: Option<tempfile::TempDir>,
     ownership_lock_unavailable: bool,
 }
 
@@ -155,8 +156,32 @@ fn remove_spool_file(path: &Path) -> bool {
     }
 }
 
-pub(crate) fn create_scan_spool(spool_dir: Option<&Path>) -> Result<ScanSpool, ArtifactSpoolError> {
-    create_scan_spool_with(spool_dir, ArtifactFileSpool::create)
+pub(crate) fn create_scan_spool(
+    spool_dir: Option<&Path>,
+    artifact_dir: Option<&Path>,
+) -> Result<ScanSpool, ArtifactSpoolError> {
+    let result = create_scan_spool_with(spool_dir, ArtifactFileSpool::create);
+    let (None, Some(dir), Err(ArtifactSpoolError::Io { source, .. })) =
+        (spool_dir, artifact_dir, &result)
+    else {
+        return result;
+    };
+    if source.kind() != std::io::ErrorKind::NotFound {
+        return result;
+    }
+    let fallback = tempfile::tempdir_in(dir).map_err(|source| ArtifactSpoolError::Io {
+        path: dir.to_owned(),
+        source,
+    })?;
+    let mut spool = unowned_scan_spool(
+        fallback.path(),
+        std::process::id(),
+        spool_nanos(),
+        false,
+        ArtifactFileSpool::create,
+    )?;
+    spool.fallback_dir = Some(fallback);
+    Ok(spool)
 }
 
 fn create_scan_spool_with(
@@ -182,6 +207,7 @@ fn create_scan_spool_with(
         Ok(spool) => Ok(ScanSpool {
             spool,
             sentinel: Some(sentinel),
+            fallback_dir: None,
             ownership_lock_unavailable: false,
         }),
         Err(error) => {
@@ -202,6 +228,7 @@ fn unowned_scan_spool(
     Ok(ScanSpool {
         spool,
         sentinel: None,
+        fallback_dir: None,
         ownership_lock_unavailable,
     })
 }
@@ -408,7 +435,7 @@ mod tests {
 
     #[test]
     fn a_spool_created_without_a_spool_dir_lands_in_the_system_temporary_directory() {
-        let spool = create_scan_spool(None).unwrap();
+        let spool = create_scan_spool(None, None).unwrap();
 
         assert_eq!(spool.path().parent(), Some(std::env::temp_dir().as_path()));
         assert_eq!(spool.sentinel_path(), None);
@@ -425,7 +452,7 @@ mod tests {
     #[test]
     fn a_spool_created_with_a_spool_dir_locks_a_sibling_sentinel_inside_that_directory() {
         let temp = TempDir::new().unwrap();
-        let spool = create_scan_spool(Some(temp.path())).unwrap();
+        let spool = create_scan_spool(Some(temp.path()), None).unwrap();
 
         let sentinel = spool.sentinel_path().unwrap().to_path_buf();
         assert_eq!(spool.path().parent(), Some(temp.path()));
@@ -464,7 +491,7 @@ mod tests {
 
     #[test]
     fn a_flagless_spool_does_not_report_the_lock_as_unavailable() {
-        let spool = create_scan_spool(None).unwrap();
+        let spool = create_scan_spool(None, None).unwrap();
 
         assert!(!spool.ownership_lock_unavailable());
     }
@@ -472,7 +499,7 @@ mod tests {
     #[test]
     fn a_locked_spool_does_not_report_the_lock_as_unavailable() {
         let temp = TempDir::new().unwrap();
-        let spool = create_scan_spool(Some(temp.path())).unwrap();
+        let spool = create_scan_spool(Some(temp.path()), None).unwrap();
 
         assert!(!spool.ownership_lock_unavailable());
     }
@@ -506,7 +533,7 @@ mod tests {
     #[test]
     fn the_sentinel_is_still_locked_while_the_spool_is_removed_and_goes_away_after() {
         let temp = TempDir::new().unwrap();
-        let mut spool = create_scan_spool(Some(temp.path())).unwrap();
+        let mut spool = create_scan_spool(Some(temp.path()), None).unwrap();
         let sentinel = spool.sentinel_path().unwrap().to_path_buf();
         let observed = Cell::new(None);
 
@@ -545,7 +572,7 @@ mod tests {
     #[test]
     fn a_sentinel_whose_spool_survives_is_kept_so_the_pair_stays_reapable() {
         let temp = TempDir::new().unwrap();
-        let mut spool = create_scan_spool(Some(temp.path())).unwrap();
+        let mut spool = create_scan_spool(Some(temp.path()), None).unwrap();
         let sentinel = spool.sentinel_path().unwrap().to_path_buf();
 
         spool.retire(|_| false);
@@ -596,7 +623,7 @@ mod tests {
     #[test]
     fn the_advisory_lock_never_touches_the_spool_data_file() {
         let temp = TempDir::new().unwrap();
-        let mut spool = create_scan_spool(Some(temp.path())).unwrap();
+        let mut spool = create_scan_spool(Some(temp.path()), None).unwrap();
 
         // A whole-file lock is mandatory on Windows, so a lock covering the
         // spool's own bytes fails the spool's own writer and every --spool-dir
@@ -673,7 +700,7 @@ mod tests {
     #[test]
     fn reaping_never_removes_a_live_scans_spool() {
         let temp = TempDir::new().unwrap();
-        let spool = create_scan_spool(Some(temp.path())).unwrap();
+        let spool = create_scan_spool(Some(temp.path()), None).unwrap();
         let path = spool.path().to_path_buf();
         let sentinel = spool.sentinel_path().unwrap().to_path_buf();
         // Windows needs write access to set a timestamp; a read-only handle fails with
@@ -701,7 +728,7 @@ mod tests {
     #[test]
     fn dropping_a_scan_spool_removes_the_spool_and_its_sentinel() {
         let temp = TempDir::new().unwrap();
-        let spool = create_scan_spool(Some(temp.path())).unwrap();
+        let spool = create_scan_spool(Some(temp.path()), None).unwrap();
         let path = spool.path().to_path_buf();
         let sentinel = spool.sentinel_path().unwrap().to_path_buf();
         assert!(path.exists());
