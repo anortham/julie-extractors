@@ -563,9 +563,8 @@ fn dependency_policy_locks_tree_sitter_runtime_and_git_parser_commits() {
         .find(|line| line.trim_start().starts_with("tree-sitter-c-sharp = "))
         .expect("tree-sitter-c-sharp dependency declaration");
     assert_eq!(
-        csharp_declaration,
-        "tree-sitter-c-sharp = { git = \"https://github.com/anortham/tree-sitter-c-sharp\", rev = \"388c0e74f41a3f074f4bbc0f62aaf4e6ca48fffe\" }",
-        "tree-sitter-c-sharp must resolve from the reviewed fork commit"
+        csharp_declaration, "tree-sitter-c-sharp = \"0.25.0\"",
+        "tree-sitter-c-sharp must resolve from the reviewed crates.io release"
     );
 
     for line in cargo_toml

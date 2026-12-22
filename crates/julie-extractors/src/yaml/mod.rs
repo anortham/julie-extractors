@@ -166,13 +166,16 @@ impl YamlExtractor {
         } else {
             SymbolKind::Variable
         };
-        let mut symbol = self
-            .base
-            .create_symbol(&node, format!("[{index}]"), kind, options);
         let body_span = is_container
             .then(|| trimmed_span(&self.base, value))
             .flatten();
-        self.base.set_body_span(&mut symbol, body_span);
+        let symbol = self.base.create_symbol_with_body_span(
+            &node,
+            format!("[{index}]"),
+            kind,
+            options,
+            body_span,
+        );
         Some(symbol)
     }
 
@@ -222,11 +225,14 @@ impl YamlExtractor {
             ..Default::default()
         };
 
-        let mut symbol = self
-            .base
-            .create_symbol(&node, key_name.clone(), kind, options);
         let body_span = container_value.and_then(|value| trimmed_span(&self.base, value));
-        self.base.set_body_span(&mut symbol, body_span);
+        let symbol = self.base.create_symbol_with_body_span(
+            &node,
+            key_name.clone(),
+            kind,
+            options,
+            body_span,
+        );
 
         if !is_leaf_value {
             return Some(symbol);

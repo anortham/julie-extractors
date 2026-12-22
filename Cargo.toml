@@ -22,3 +22,7 @@ rust-version = "1.95"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

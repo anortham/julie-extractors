@@ -258,7 +258,8 @@ fn extract_from_tag(
         apply_test_role(&mut metadata, role);
     }
 
-    let mut symbol = base.create_symbol(
+    let body_span = element_content(span_node).map(|content| NormalizedSpan::from_node(&content));
+    let symbol = base.create_symbol_with_body_span(
         &span_node,
         declaration.name,
         declaration.kind,
@@ -270,9 +271,8 @@ fn extract_from_tag(
             doc_comment,
             annotations: Vec::new(),
         },
+        body_span,
     );
-    let body_span = element_content(span_node).map(|content| NormalizedSpan::from_node(&content));
-    base.set_body_span(&mut symbol, body_span);
     Some(symbol)
 }
 

@@ -37,8 +37,13 @@ pub(super) fn extract_relationships_internal(
     symbols: &[Symbol],
     relationships: &mut Vec<Relationship>,
 ) {
-    let anchors = anchor_targets(base, root, symbols);
-    walk_refs(base, root, symbols, &anchors, relationships, 0);
+    if base.content.contains("$ref")
+        || base.content.contains("$schema")
+        || base.content.contains("\\u")
+    {
+        let anchors = anchor_targets(base, root, symbols);
+        walk_refs(base, root, symbols, &anchors, relationships, 0);
+    }
     super::manifest::extract_manifest_relationships(base, root, symbols, relationships);
 }
 
@@ -55,35 +60,41 @@ fn walk_refs(
     }
 
     if node.kind() == "pair"
-        && pair_key(base, node).as_deref() == Some("$ref")
-        && let Some((value_text, value_node)) = string_value(base, node)
+        && let Some(key) = pair_key(base, node)
     {
-        handle_ref_pair(
-            base,
-            node,
-            value_node,
-            &value_text,
-            symbols,
-            anchors,
-            relationships,
-        );
-    }
-    if node.kind() == "pair"
-        && pair_key(base, node).as_deref() == Some("$schema")
-        && let Some((value_text, value_node)) = string_value(base, node)
-        && is_local_file_reference(&value_text)
-        && let Some(from_symbol) = symbol_for_node(symbols, node)
-    {
-        let line_number = value_node.start_position().row as u32 + 1;
-        let from_symbol = from_symbol.clone();
-        emit_external_pending(
-            base,
-            &from_symbol,
-            &value_text,
-            &value_text,
-            "",
-            line_number,
-        );
+        match key.as_str() {
+            "$ref" => {
+                if let Some((value_text, value_node)) = string_value(base, node) {
+                    handle_ref_pair(
+                        base,
+                        node,
+                        value_node,
+                        &value_text,
+                        symbols,
+                        anchors,
+                        relationships,
+                    );
+                }
+            }
+            "$schema" => {
+                if let Some((value_text, value_node)) = string_value(base, node)
+                    && is_local_file_reference(&value_text)
+                    && let Some(from_symbol) = symbol_for_node(symbols, node)
+                {
+                    let line_number = value_node.start_position().row as u32 + 1;
+                    let from_symbol = from_symbol.clone();
+                    emit_external_pending(
+                        base,
+                        &from_symbol,
+                        &value_text,
+                        &value_text,
+                        "",
+                        line_number,
+                    );
+                }
+            }
+            _ => {}
+        }
     }
     let Some(child_depth) = child_tree_depth(depth) else {
         return;

@@ -684,7 +684,8 @@ fn handle_call_target(
     let receiver_type = super::identifiers::self_receiver_type(base, call_node)
         .or_else(|| enclosing_type.map(|ty| ty.name.clone()));
 
-    let line_number = call_node.start_position().row as u32 + 1;
+    let span_node = call_span_node(call_node);
+    let line_number = span_node.start_position().row as u32 + 1;
     let file_path = base.file_path.clone();
 
     let resolution = match symbol_index.resolve_call_target(
@@ -712,14 +713,14 @@ fn handle_call_target(
                     caller.id,
                     called_symbol.id,
                     RelationshipKind::Calls,
-                    call_node.start_position().row
+                    span_node.start_position().row
                 ),
                 from_symbol_id: caller.id.clone(),
                 to_symbol_id: called_symbol.id.clone(),
                 kind: RelationshipKind::Calls,
                 file_path,
                 line_number,
-                span: Some(crate::base::NormalizedSpan::from_node(&call_node)),
+                span: Some(crate::base::NormalizedSpan::from_node(&span_node)),
                 reference_site_is_exact: false,
                 confidence: 0.9,
                 metadata: None,
@@ -732,7 +733,7 @@ fn handle_call_target(
                     caller.id.clone(),
                     target,
                     RelationshipKind::Calls,
-                    &call_node,
+                    &span_node,
                     Some(caller.id.clone()),
                     Some(0.8),
                 )
@@ -750,7 +751,7 @@ fn handle_call_target(
                     caller.id.clone(),
                     target,
                     RelationshipKind::Calls,
-                    &call_node,
+                    &span_node,
                     Some(caller.id.clone()),
                     Some(0.7),
                 )
@@ -758,6 +759,26 @@ fn handle_call_target(
             extractor.add_structured_pending_relationship(pending);
         }
     }
+}
+
+/// For a call nested inside `conditional_access_expression` (`a?.M()`,
+/// `a?.Inner.M()`, `a?.b?.M()`), return the outermost enclosing
+/// `conditional_access_expression` ending at the same byte so the call span
+/// covers the full call expression including its receiver.
+fn call_span_node(mut node: tree_sitter::Node) -> tree_sitter::Node {
+    while let Some(parent) = node.parent() {
+        if parent.kind() == "conditional_access_expression"
+            && parent.end_byte() == node.end_byte()
+            && parent
+                .child_by_field_name("condition")
+                .is_none_or(|cond| cond.id() != node.id())
+        {
+            node = parent;
+        } else {
+            break;
+        }
+    }
+    node
 }
 
 /// The one method of the type `type_id` named `name`; `None` for overloads.
@@ -795,6 +816,38 @@ fn unresolved_call_target_at_depth(
             let Some(child_depth) = child_tree_depth(depth) else {
                 return UnresolvedTarget::simple(fallback_name.to_string());
             };
+            // In tree-sitter-c-sharp 0.25+, `a?.M()` and `a?.Inner.M()` nest
+            // `invocation_expression` inside `conditional_access_expression`.
+            // Prepend the enclosing conditional condition chain (outer-to-inner)
+            // before collecting the invoked binding/member chain.
+            let mut prefix_conditions = Vec::new();
+            let mut current = node;
+            while let Some(parent) = current.parent() {
+                if parent.kind() != "conditional_access_expression" {
+                    break;
+                }
+                if let Some(cond) = parent.child_by_field_name("condition")
+                    && cond.id() != current.id()
+                {
+                    prefix_conditions.push(cond);
+                } else {
+                    break;
+                }
+                current = parent;
+            }
+            let mut parts = Vec::new();
+            for cond in prefix_conditions.into_iter().rev() {
+                collect_chain_parts(extractor, cond, child_depth, &mut parts);
+                if parts.is_empty() && cond.kind() == "identifier" {
+                    parts.push(extractor.get_base().get_node_text(&cond));
+                }
+            }
+            if !parts.is_empty() {
+                collect_chain_parts(extractor, first_child, child_depth, &mut parts);
+                if parts.len() >= 2 {
+                    return UnresolvedTarget::from_chain(parts);
+                }
+            }
             return unresolved_call_target_at_depth(
                 extractor,
                 first_child,
@@ -820,6 +873,10 @@ fn collect_chain_parts(
     parts: &mut Vec<String>,
 ) {
     if !should_visit_tree_depth(depth) {
+        return;
+    }
+    if node.kind() == "identifier" {
+        parts.push(extractor.get_base().get_node_text(&node));
         return;
     }
     let Some(child_depth) = child_tree_depth(depth) else {

@@ -257,13 +257,15 @@ pub fn run_repo(plan: DogfoodPlan) -> Result<DogfoodMetrics, DogfoodError> {
     })?;
     clear_outputs(&plan.paths)?;
 
-    let root = fs::canonicalize(&plan.root).map_err(|source| DogfoodError::Io {
-        context: format!(
-            "failed to canonicalize dogfood root {}",
-            plan.root.display()
-        ),
-        source,
-    })?;
+    let root = fs::canonicalize(&plan.root)
+        .map(strip_verbatim_prefix)
+        .map_err(|source| DogfoodError::Io {
+            context: format!(
+                "failed to canonicalize dogfood root {}",
+                plan.root.display()
+            ),
+            source,
+        })?;
 
     if plan.build_default_binary {
         let output = Command::new("cargo")
@@ -876,4 +878,17 @@ fn path_str(path: &Path) -> Result<&str, DogfoodError> {
     path.to_str().ok_or_else(|| {
         DogfoodError::InvalidEvidence(format!("path is not valid UTF-8: {}", path.display()))
     })
+}
+
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path;
+    };
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path
+    }
 }

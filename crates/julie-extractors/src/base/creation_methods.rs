@@ -22,11 +22,8 @@ use super::variable_access;
 
 impl BaseExtractor {
     pub(crate) fn has_identifier_at_node(&self, node: &Node<'_>) -> bool {
-        let start_byte = node.start_byte() as u32;
-        let end_byte = node.end_byte() as u32;
-        self.identifiers.iter().any(|identifier| {
-            identifier.start_byte == start_byte && identifier.end_byte == end_byte
-        })
+        self.identifier_spans
+            .contains(&(node.start_byte() as u32, node.end_byte() as u32))
     }
 
     /// Create a symbol - exact port of createSymbol method
@@ -40,6 +37,26 @@ impl BaseExtractor {
         self.create_symbol_from_span(node, NormalizedSpan::from_node(node), name, kind, options)
     }
 
+    /// Create a symbol with an explicit grammar-derived body span (or `None`),
+    /// bypassing `infer_body_span` and avoiding double `body_hash` work.
+    pub(crate) fn create_symbol_with_body_span(
+        &mut self,
+        node: &Node,
+        name: String,
+        kind: SymbolKind,
+        options: SymbolOptions,
+        body_span: Option<NormalizedSpan>,
+    ) -> Symbol {
+        self.create_symbol_inner(
+            node,
+            NormalizedSpan::from_node(node),
+            name,
+            kind,
+            options,
+            Some(body_span),
+        )
+    }
+
     pub(crate) fn create_symbol_from_span(
         &mut self,
         node: &Node,
@@ -48,24 +65,53 @@ impl BaseExtractor {
         kind: SymbolKind,
         options: SymbolOptions,
     ) -> Symbol {
+        self.create_symbol_inner(node, span, name, kind, options, None)
+    }
+
+    pub(crate) fn create_symbol_from_span_with_body_span(
+        &mut self,
+        node: &Node,
+        span: NormalizedSpan,
+        name: String,
+        kind: SymbolKind,
+        options: SymbolOptions,
+        body_span: Option<NormalizedSpan>,
+    ) -> Symbol {
+        self.create_symbol_inner(node, span, name, kind, options, Some(body_span))
+    }
+
+    fn create_symbol_inner(
+        &mut self,
+        node: &Node,
+        span: NormalizedSpan,
+        name: String,
+        kind: SymbolKind,
+        options: SymbolOptions,
+        explicit_body_span: Option<Option<NormalizedSpan>>,
+    ) -> Symbol {
         self.init_body_hashes_from_node(*node);
         let id = self.generate_id_for_span(&name, &span);
-        let is_parameter = options
-            .metadata
-            .as_ref()
-            .and_then(|metadata| metadata.get("role"))
-            .and_then(serde_json::Value::as_str)
-            == Some("parameter");
-        let body_span = match (is_parameter, self.body_span_rule) {
-            (true, _) => None,
-            (false, Some(rule)) => rule(node, &self.content),
-            (false, None) => infer_body_span(
-                node,
-                &self.content,
-                self.line_starts(),
-                span,
-                &self.language,
-            ),
+        let body_span = match explicit_body_span {
+            Some(explicit) => explicit,
+            None => {
+                let is_parameter = options
+                    .metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.get("role"))
+                    .and_then(serde_json::Value::as_str)
+                    == Some("parameter");
+                match (is_parameter, self.body_span_rule) {
+                    (true, _) => None,
+                    (false, Some(rule)) => rule(node, &self.content),
+                    (false, None) => infer_body_span(
+                        node,
+                        &self.content,
+                        self.line_starts(),
+                        span,
+                        &self.language,
+                    ),
+                }
+            }
         };
         let body_hash = body_span.and_then(|span| self.hash_body(span));
 
@@ -238,6 +284,8 @@ impl BaseExtractor {
             metadata,
         };
 
+        self.identifier_spans
+            .insert((span.start_byte, span.end_byte));
         self.identifiers.push(identifier.clone());
         identifier
     }

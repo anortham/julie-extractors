@@ -169,14 +169,13 @@ fn property(
         parent_id: parent_id.map(str::to_string),
         ..Default::default()
     };
-    let mut symbol = extractor
-        .base
-        .create_symbol(&node, key, SymbolKind::Property, options);
-    extractor.base.set_body_span(
-        &mut symbol,
+    extractor.base.create_symbol_with_body_span(
+        &node,
+        key,
+        SymbolKind::Property,
+        options,
         Some(crate::base::span::NormalizedSpan::from_node(&value)),
-    );
-    symbol
+    )
 }
 
 fn signature(extractor: &ErlangExtractor, node: Node) -> String {

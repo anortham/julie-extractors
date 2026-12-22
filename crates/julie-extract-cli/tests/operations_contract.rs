@@ -4331,3 +4331,255 @@ fn scan_level_facts_keeps_facts_literals_and_type_and_member_identifiers() {
     }
     assert_eq!(index_level_metadata(&facts_db).as_deref(), Some("facts"));
 }
+
+#[test]
+fn no_change_scan_resurfaces_failed_preserved_invalid_utf8_file() {
+    let fixture = FixtureRoot::with_file("src/good.rs", "pub fn good() {}\n");
+    std::fs::write(fixture.root.join("src/bad.rs"), [0x80, 0x81, 0x82, 0xff]).unwrap();
+    let db = fixture.path("artifact.sqlite");
+
+    let run1 = julie_extract(&[
+        "scan",
+        "--root",
+        fixture.root_str(),
+        "--db",
+        path_str(&db),
+        "--json",
+    ]);
+    assert_eq!(run1.status.code(), Some(1));
+    let report1 = json_report(&run1);
+    assert_eq!(report1["status"], "partial");
+    assert_eq!(report1["errors"].as_array().unwrap().len(), 1);
+
+    // A second scan over the same invalid UTF-8 file must NOT be masked as
+    // `no_change` exit 0 by the raw-byte hash fast path.
+    let run2 = julie_extract(&[
+        "scan",
+        "--root",
+        fixture.root_str(),
+        "--db",
+        path_str(&db),
+        "--json",
+    ]);
+    assert_eq!(run2.status.code(), Some(1));
+    let report2 = json_report(&run2);
+    assert_eq!(report2["status"], "partial");
+    assert_eq!(report2["errors"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn no_change_scan_and_update_clean_up_wal_sidecars_and_checkpoint_dirty_wal() {
+    let fixture = FixtureRoot::with_file("src/lib.rs", "pub fn alpha() {}\n");
+    let db = fixture.path("artifact.sqlite");
+    let wal = fixture.path("artifact.sqlite-wal");
+    let shm = fixture.path("artifact.sqlite-shm");
+
+    assert_success(julie_extract(&[
+        "scan",
+        "--root",
+        fixture.root_str(),
+        "--db",
+        path_str(&db),
+        "--json",
+    ]));
+    assert!(!wal.exists(), "fresh scan must leave no -wal sidecar");
+    assert!(!shm.exists(), "fresh scan must leave no -shm sidecar");
+
+    // No-change scan must leave no -wal/-shm sidecars behind.
+    let nc_scan = julie_extract(&[
+        "scan",
+        "--root",
+        fixture.root_str(),
+        "--db",
+        path_str(&db),
+        "--json",
+    ]);
+    assert_eq!(nc_scan.status.code(), Some(0));
+    assert_eq!(json_report(&nc_scan)["status"], "no_change");
+    assert!(!wal.exists(), "no-change scan must not leave -wal behind");
+    assert!(!shm.exists(), "no-change scan must not leave -shm behind");
+
+    // No-change single-file update must also leave no -wal/-shm sidecars behind.
+    let nc_update = julie_extract(&[
+        "update",
+        "--root",
+        fixture.root_str(),
+        "--db",
+        path_str(&db),
+        "--file",
+        path_str(&fixture.root.join("src/lib.rs")),
+        "--json",
+    ]);
+    assert_eq!(nc_update.status.code(), Some(0));
+    assert_eq!(json_report(&nc_update)["status"], "no_change");
+    assert!(!wal.exists(), "no-change update must not leave -wal behind");
+    assert!(!shm.exists(), "no-change update must not leave -shm behind");
+
+    // Commit a write that lives only in the WAL (using WAL_AUTOCHECKPOINT=0),
+    // then verify a no-change scan checkpoints and folds it into the main file.
+    {
+        let conn = Connection::open(&db).unwrap();
+        conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO artifact_metadata (key, value) VALUES ('wal_marker', 'present')",
+            [],
+        )
+        .unwrap();
+        // Keep WAL uncheckpointed by exiting via SQLITE_FCNTL / dropping without checkpoint?
+        // SQLite checkpoints on last close unless another reader holds the db open, so hold a
+        // reader during the writer close to leave frames in `-wal`.
+        let reader = Connection::open(&db).unwrap();
+        let _: i64 = reader
+            .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
+            .unwrap();
+        drop(conn);
+        assert!(
+            std::fs::metadata(&wal).is_ok_and(|m| m.len() > 0),
+            "setup must leave committed frames in -wal"
+        );
+        drop(reader);
+    }
+
+    let after_wal = julie_extract(&[
+        "scan",
+        "--root",
+        fixture.root_str(),
+        "--db",
+        path_str(&db),
+        "--json",
+    ]);
+    assert_eq!(after_wal.status.code(), Some(0));
+    assert_eq!(json_report(&after_wal)["status"], "no_change");
+    assert!(
+        !wal.exists() || std::fs::metadata(&wal).is_ok_and(|m| m.len() == 0),
+        "no-change scan must checkpoint a dirty -wal into the main database file"
+    );
+    // Copying only the main `.sqlite` file must preserve the WAL-committed marker.
+    let main_copy = fixture.path("main_only_copy.sqlite");
+    std::fs::copy(&db, &main_copy).unwrap();
+    let copy_conn = Connection::open(&main_copy).unwrap();
+    let marker: String = copy_conn
+        .query_row(
+            "SELECT value FROM artifact_metadata WHERE key = 'wal_marker'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(marker, "present");
+}
+
+#[test]
+fn fresh_scan_succeeds_when_system_temp_dir_is_missing() {
+    let fixture = FixtureRoot::with_file("src/a.rs", "pub fn alpha(x: i32) -> i32 { x + 1 }\n");
+    for i in 0..40 {
+        std::fs::write(
+            fixture.root.join(format!("src/m{i:02}.rs")),
+            format!("pub fn f{i:02}(v: i32) -> i32 {{ if v > 0 {{ v + {i} }} else {{ 0 }} }}\n"),
+        )
+        .unwrap();
+    }
+    let db = fixture.path("artifact.sqlite");
+    let missing_tmp = fixture.path("nonexistent-tmp-dir");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_julie-extract"))
+        .args([
+            "scan",
+            "--root",
+            fixture.root_str(),
+            "--db",
+            path_str(&db),
+            "--json",
+        ])
+        .env("TMP", &missing_tmp)
+        .env("TEMP", &missing_tmp)
+        .env("TMPDIR", &missing_tmp)
+        .env("SQLITE_TMPDIR", &missing_tmp)
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "fresh scan must fall back to MEMORY temp_store when TMP/TEMP/TMPDIR is missing\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(table_count(&db, "files"), 41);
+}
+
+#[test]
+fn force_scan_succeeds_when_temp_dir_fails_in_sqlite_after_probe() {
+    let fixture = FixtureRoot::with_file("src/seed.rs", "pub fn seed() -> i32 { 0 }\n");
+    // 70 files crosses FORCE_BULK_REWRITE_THRESHOLD (64), exercising the
+    // durable WAL force bulk rewrite path with statement journals + index build.
+    for i in 0..70 {
+        std::fs::write(
+            fixture.root.join(format!("src/f{i:03}.rs")),
+            format!(
+                "pub fn f{i:03}(a: i32, b: i32) -> i32 {{ let mut s = a + b; for k in 0..{i} {{ if k % 2 == 0 {{ s += k; }} }} s }}\n"
+            ),
+        )
+        .unwrap();
+    }
+    let db = fixture.path("artifact.sqlite");
+    assert_success(julie_extract(&[
+        "scan",
+        "--root",
+        fixture.root_str(),
+        "--db",
+        path_str(&db),
+        "--json",
+    ]));
+
+    // Build a temp directory that on Windows is ~238 chars long: Rust's short
+    // probe file can still be created or SQLite's `MAX_PATH` temp file name
+    // fails to open (`SQLITE_CANTOPEN`), proving row inserts stay in memory and
+    // index build falls back cleanly to `MEMORY` without failing `--force`.
+    let mut awkward_tmp = fixture.path("t");
+    if cfg!(windows) {
+        while awkward_tmp.to_string_lossy().len() < 220 {
+            awkward_tmp = awkward_tmp.join("abcdefghij1234567890");
+        }
+        std::fs::create_dir_all(&awkward_tmp).unwrap();
+    } else {
+        awkward_tmp = fixture.path("nonexistent-force-tmp");
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_julie-extract"))
+        .args([
+            "scan",
+            "--force",
+            "--root",
+            fixture.root_str(),
+            "--db",
+            path_str(&db),
+            "--json",
+        ])
+        .env("TMP", &awkward_tmp)
+        .env("TEMP", &awkward_tmp)
+        .env("TMPDIR", &awkward_tmp)
+        .env("SQLITE_TMPDIR", &awkward_tmp)
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "populated --force scan must succeed even when SQLite cannot open files in TMP\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(table_count(&db, "files"), 71);
+    let conn = Connection::open(&db).unwrap();
+    let idx_exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_symbols_path'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        idx_exists, 1,
+        "secondary indexes must be present after force scan"
+    );
+}

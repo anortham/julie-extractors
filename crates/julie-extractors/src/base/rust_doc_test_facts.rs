@@ -35,7 +35,7 @@ pub(crate) fn collect_rust_doc_test_facts(
     content: &str,
     symbols: &[Symbol],
 ) -> Vec<StructuralFact> {
-    if language != "rust" {
+    if language != "rust" || !content.contains("```") {
         return Vec::new();
     }
 

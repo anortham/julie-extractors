@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -15,11 +15,12 @@ use julie_extract_artifact::reports::{
 };
 use julie_extract_artifact::writer::{
     ArtifactFileSpool, ArtifactSpoolError, ArtifactWriteError, ArtifactWriter,
+    capability_snapshot_matches,
 };
 use julie_extractors::syntax::{SyntaxError, parse_source};
 use julie_extractors::{
     ExtractionLevel, ParseDiagnostic, ParseDiagnosticKind,
-    capability_snapshot as extractor_capability_snapshot, detect_language_for_source,
+    capability_snapshot as extractor_capability_snapshot,
 };
 use rayon::prelude::*;
 use serde_json::{Value, json};
@@ -29,10 +30,11 @@ use crate::args::{
     CheckArgs, Cli, Command, DeleteArgs, InfoArgs, LanguagesArgs, RebindArgs, ScanArgs, UpdateArgs,
 };
 use crate::artifact_access::{
-    ArtifactAccess, ExistingArtifact, artifact_report_from_connection, existing_artifact_for_root,
-    existing_artifact_for_root_file, latest_revision_id, load_existing_content_hashes,
-    open_artifact, open_artifact_for_info, open_artifact_for_rebind, open_artifact_for_root,
-    producer_generation_matches, scan_file_row_attribution, table_totals, write_rebind,
+    ArtifactAccess, ExistingArtifact, ExistingFileEntry, artifact_report_from_connection,
+    existing_artifact_for_root, existing_artifact_for_root_file, latest_revision_id,
+    load_existing_content_hashes, open_artifact, open_artifact_for_info, open_artifact_for_rebind,
+    open_artifact_for_root, producer_generation_matches, scan_file_row_attribution, table_totals,
+    write_rebind,
 };
 use crate::capability_snapshot::{
     artifact_capability_snapshot, current_capability_fingerprints, flags, kind_coverage_json,
@@ -45,9 +47,10 @@ use crate::discovery::{
 #[cfg(test)]
 use crate::extraction::read_source_snapshot;
 use crate::extraction::{
-    ExtractFileError, SourceSnapshot, effective_extraction_workers,
-    extract_artifact_file_from_snapshot_at, failed_artifact_file, read_source_snapshot_uncached,
-    select_extraction_pool, unchanged_artifact_file, unsupported_artifact_file,
+    ExtractFileError, SourceSnapshot, content_hash_bytes, effective_extraction_workers,
+    extract_artifact_file_from_snapshot_at, failed_artifact_file, read_error,
+    select_extraction_pool, source_snapshot_from_bytes, unchanged_artifact_file_from_identity,
+    unsupported_artifact_file,
 };
 use crate::limits::{HARD_EXCLUDE_DIRS, HARD_EXCLUDE_SUFFIXES, MAX_SOURCE_FILE_BYTES};
 use crate::paths::{
@@ -225,7 +228,12 @@ fn scan_collecting_warnings(
         .as_ref()
         .filter(|artifact| artifact.has_extraction_history)
         .map(|artifact| artifact.index_level.clone());
-    let existing_scan_metadata = existing_scan_artifact.map(|artifact| artifact.write_metadata);
+    let existing_scan_has_history = existing_scan_artifact
+        .as_ref()
+        .is_some_and(|artifact| artifact.has_extraction_history);
+    let existing_scan_metadata = existing_scan_artifact
+        .as_ref()
+        .map(|artifact| artifact.write_metadata.clone());
     record_profile_phase(
         &mut profile_phases,
         "existing_artifact",
@@ -339,6 +347,39 @@ fn scan_collecting_warnings(
         (None, requested) => requested.unwrap_or(ExtractionLevel::Full),
     };
     let indexed_at = now_rfc3339();
+    // Zero-write no-change fast path: when an existing artifact has no dirty
+    // WAL to checkpoint, identical file set, identical raw-byte hashes, and
+    // matching capability tables, skip spool creation and SQLite write
+    // transactions entirely.
+    if !args.force
+        && args.spool_dir.is_none()
+        && preserved_missing_paths.is_empty()
+        && existing_scan_has_history
+        && !has_nonempty_wal(&db)
+        && let (Some(artifact), Some(hashes)) = (
+            existing_scan_artifact.as_ref(),
+            existing_content_hashes.as_ref(),
+        )
+        && let Some(nochange_outcome) = try_zero_write_nochange_scan(
+            &db,
+            &args,
+            &discovered,
+            artifact,
+            hashes,
+            controls,
+            &mut profile_phases,
+            scan_started,
+            mode,
+            &input,
+        )
+    {
+        return nochange_outcome;
+    }
+
+    // Close the inspection handle before opening the write connection (required
+    // on Windows to avoid lock/handle contention).
+    drop(existing_scan_artifact);
+
     let can_stream_fresh_bulk = !db.exists()
         && !should_rebuild_db
         && existing_scan_metadata.is_none()
@@ -848,11 +889,11 @@ fn update(args: UpdateArgs) -> CommandOutcome {
             }
         },
     };
-    let snapshot = match read_source_snapshot_uncached(&target) {
-        Ok(snapshot) => snapshot,
+    let raw_bytes = match std::fs::read(&target.absolute_path) {
+        Ok(bytes) => bytes,
         Err(error) => {
             return extract_error_outcome(
-                error,
+                read_error(&target, &error),
                 ReportOperation::Update,
                 ReportMode::SingleFile,
                 input,
@@ -860,14 +901,53 @@ fn update(args: UpdateArgs) -> CommandOutcome {
             );
         }
     };
+    let raw_hash = content_hash_bytes(&raw_bytes);
+    let raw_len = raw_bytes.len() as i64;
+    if !has_nonempty_wal(&db)
+        && let Some(existing) = existing_artifact.as_ref()
+        && existing.existing_file_hash.as_deref() == Some(raw_hash.as_str())
+        && capability_snapshot_matches(&existing.connection, &artifact_capability_snapshot())
+            .unwrap_or(false)
+    {
+        let connection = &existing.connection;
+        let mut report = base_report(
+            ReportStatus::NoChange,
+            ReportOperation::Update,
+            ReportMode::SingleFile,
+            input,
+        )
+        .with_artifact(existing.report.clone())
+        .with_revision(ReportRevision {
+            latest_revision_id: latest_revision_id(connection),
+            created_revision_id: None,
+        })
+        .with_totals(table_totals(connection, args.json));
+        report.counts.files_scanned = 1;
+        report.counts.files_changed = 0;
+        report.counts.files_unchanged = 1;
+        return outcome(report, 0, args.json);
+    }
+
     let indexed_at = now_rfc3339();
     let file = if existing_artifact
         .as_ref()
         .and_then(|artifact| artifact.existing_file_hash.as_deref())
-        == Some(snapshot.content_hash.as_str())
+        == Some(raw_hash.as_str())
     {
-        unchanged_artifact_file(&target, language, indexed_at, &snapshot)
+        unchanged_artifact_file_from_identity(&target, language, indexed_at, raw_hash, raw_len)
     } else {
+        let snapshot = match source_snapshot_from_bytes(&target, raw_bytes) {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                return extract_error_outcome(
+                    error,
+                    ReportOperation::Update,
+                    ReportMode::SingleFile,
+                    input,
+                    args.json,
+                );
+            }
+        };
         match extract_artifact_file_from_snapshot_at(
             &root,
             &target,
@@ -1598,7 +1678,7 @@ enum SpoolCompletion {
 struct ExtractionRequest<'a> {
     root: &'a Path,
     indexed_at: String,
-    existing_content_hashes: Option<&'a BTreeMap<String, String>>,
+    existing_content_hashes: Option<&'a HashMap<String, ExistingFileEntry>>,
     force: bool,
     jobs: usize,
     level: ExtractionLevel,
@@ -1684,14 +1764,12 @@ fn run_streaming_fresh_bulk_scan(
 
     // Longest-processing-time-first ordering: schedule largest files first so
     // giant JSON/Markdown/Rust files never stall the tail of the parallel pool.
+    // File sizes were already gathered during discovery without extra stat calls.
     let mut ordered_indices: Vec<(u64, usize)> = discovered
         .supported_targets
         .iter()
         .enumerate()
-        .map(|(idx, target)| {
-            let len = std::fs::metadata(&target.target.absolute_path).map_or(0, |m| m.len());
-            (len, idx)
-        })
+        .map(|(idx, target)| (target.file_bytes, idx))
         .collect();
     ordered_indices.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
 
@@ -2172,7 +2250,7 @@ fn compute_file_outcome(
     root: &Path,
     supported: &SupportedFileTarget,
     indexed_at: &str,
-    existing_content_hashes: Option<&BTreeMap<String, String>>,
+    existing_content_hashes: Option<&HashMap<String, ExistingFileEntry>>,
     force: bool,
     extract: &(
          impl Fn(
@@ -2189,6 +2267,93 @@ fn compute_file_outcome(
     let snapshot_path = supported.target.root_relative_path.clone();
 
     let read_started = Instant::now();
+    let existing_entry = (!force)
+        .then(|| existing_content_hashes.and_then(|h| h.get(&supported.target.root_relative_path)))
+        .flatten()
+        .filter(|entry| entry.status == "indexed");
+    if let Some(entry) = existing_entry {
+        match std::fs::read(&supported.target.absolute_path) {
+            Ok(bytes) => {
+                let content_hash = content_hash_bytes(&bytes);
+                let content_bytes = bytes.len() as i64;
+                if entry.content_hash == content_hash {
+                    let read_duration = read_started.elapsed();
+                    let recorded_language = entry.language.clone();
+                    let file = unchanged_artifact_file_from_identity(
+                        &supported.target,
+                        recorded_language.clone(),
+                        indexed_at.to_string(),
+                        content_hash,
+                        content_bytes,
+                    );
+                    return FileOutcome {
+                        snapshot_path,
+                        language: recorded_language,
+                        file,
+                        kind: FileOutcomeKind::Unchanged,
+                        read_duration,
+                        extract_duration: Duration::ZERO,
+                        bytes: content_bytes,
+                        error: None,
+                    };
+                }
+                match source_snapshot_from_bytes(&supported.target, bytes) {
+                    Ok(snapshot) => {
+                        let read_duration = read_started.elapsed();
+                        return finish_changed_file_outcome(
+                            root,
+                            supported,
+                            indexed_at,
+                            snapshot_path,
+                            snapshot,
+                            read_duration,
+                            extract,
+                        );
+                    }
+                    Err(error) => {
+                        let read_duration = read_started.elapsed();
+                        let file = failed_artifact_file(
+                            &supported.target,
+                            supported.language.clone(),
+                            indexed_at.to_string(),
+                            &error,
+                        );
+                        return FileOutcome {
+                            snapshot_path,
+                            language,
+                            file,
+                            kind: FileOutcomeKind::ReadFailed,
+                            read_duration,
+                            extract_duration: Duration::ZERO,
+                            bytes: error.content_bytes.unwrap_or(0),
+                            error: Some(error),
+                        };
+                    }
+                }
+            }
+            Err(io_error) => {
+                let error = read_error(&supported.target, &io_error);
+                let read_duration = read_started.elapsed();
+                let file = failed_artifact_file(
+                    &supported.target,
+                    supported.language.clone(),
+                    indexed_at.to_string(),
+                    &error,
+                );
+                return FileOutcome {
+                    snapshot_path,
+                    language,
+                    file,
+                    kind: FileOutcomeKind::ReadFailed,
+                    read_duration,
+                    extract_duration: Duration::ZERO,
+                    bytes: error.content_bytes.unwrap_or(0),
+                    error: Some(error),
+                };
+            }
+        }
+    }
+
     let snapshot = match crate::extraction::read_source_snapshot_uncached(&supported.target) {
         Ok(snapshot) => snapshot,
         Err(error) => {
@@ -2212,34 +2377,37 @@ fn compute_file_outcome(
         }
     };
     let read_duration = read_started.elapsed();
-    let bytes = snapshot.content_bytes;
-    let language =
-        detect_language_for_source(&supported.target.root_relative_path, &snapshot.content)
-            .unwrap_or(supported.language.as_str())
-            .to_string();
+    finish_changed_file_outcome(
+        root,
+        supported,
+        indexed_at,
+        snapshot_path,
+        snapshot,
+        read_duration,
+        extract,
+    )
+}
 
-    if !force
-        && existing_content_hashes
-            .and_then(|hashes| hashes.get(&supported.target.root_relative_path))
-            .is_some_and(|existing_hash| existing_hash == &snapshot.content_hash)
-    {
-        let file = unchanged_artifact_file(
-            &supported.target,
-            language.clone(),
-            indexed_at.to_string(),
-            &snapshot,
-        );
-        return FileOutcome {
-            snapshot_path,
-            language,
-            file,
-            kind: FileOutcomeKind::Unchanged,
-            read_duration,
-            extract_duration: Duration::ZERO,
-            bytes,
-            error: None,
-        };
-    }
+fn finish_changed_file_outcome(
+    root: &Path,
+    supported: &SupportedFileTarget,
+    indexed_at: &str,
+    snapshot_path: String,
+    snapshot: SourceSnapshot,
+    read_duration: Duration,
+    extract: &(
+         impl Fn(
+        &Path,
+        &FileTarget,
+        String,
+        String,
+        SourceSnapshot,
+    ) -> Result<ArtifactFile, ExtractFileError>
+         + Sync
+     ),
+) -> FileOutcome {
+    let bytes = snapshot.content_bytes;
+    let language = supported.language.clone();
 
     let extract_started = Instant::now();
     match extract(
@@ -2251,9 +2419,10 @@ fn compute_file_outcome(
     ) {
         Ok(file) => {
             let extract_duration = extract_started.elapsed();
+            let resolved_language = file.language.clone();
             FileOutcome {
                 snapshot_path,
-                language,
+                language: resolved_language,
                 file,
                 kind: FileOutcomeKind::Changed,
                 read_duration,
@@ -2282,6 +2451,195 @@ fn compute_file_outcome(
             }
         }
     }
+}
+
+/// Whether the artifact has a non-empty `-wal` sidecar with uncheckpointed
+/// frames that a normal write open should fold back into the main database file.
+fn has_nonempty_wal(db: &Path) -> bool {
+    std::fs::metadata(crate::paths::artifact_sidecar(db, "-wal")).is_ok_and(|meta| meta.len() > 0)
+}
+
+/// Fast path for an incremental `scan` when zero files were added, deleted, or
+/// modified and the capability tables are already up to date. Hashes raw bytes
+/// in parallel without UTF-8 decoding, spool I/O, or opening a write connection.
+#[allow(clippy::too_many_arguments)]
+fn try_zero_write_nochange_scan(
+    db: &Path,
+    args: &ScanArgs,
+    discovered: &crate::discovery::DiscoverySummary,
+    artifact: &crate::artifact_access::OpenArtifact,
+    existing_files: &HashMap<String, ExistingFileEntry>,
+    controls: ScanControls<'_>,
+    profile_phases: &mut BTreeMap<String, u64>,
+    scan_started: Instant,
+    mode: ReportMode,
+    input: &ReportInput,
+) -> Option<CommandOutcome> {
+    let total_snapshot = discovered.supported_targets.len() + discovered.unsupported_targets.len();
+    if total_snapshot != existing_files.len() {
+        return None;
+    }
+    for target in &discovered.supported_targets {
+        let entry = existing_files.get(&target.target.root_relative_path)?;
+        // Any `failed_preserved` or previously-`unsupported` file must flow
+        // through the normal read/decode/extract path so decode/extract errors
+        // are still surfaced and repaired.
+        if entry.status != "indexed" {
+            return None;
+        }
+    }
+    for target in &discovered.unsupported_targets {
+        let entry = existing_files.get(&target.root_relative_path)?;
+        if entry.status != "unsupported" {
+            return None;
+        }
+    }
+    if !capability_snapshot_matches(&artifact.connection, &artifact_capability_snapshot())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+
+    let check_started = Instant::now();
+    let requested_workers = effective_extraction_workers(args.jobs);
+    let pool = select_extraction_pool(requested_workers, |threads| {
+        rayon::ThreadPoolBuilder::new().num_threads(threads).build()
+    })
+    .ok()?;
+
+    let all_unchanged = std::sync::atomic::AtomicBool::new(true);
+    let supported_stats: Vec<(String, i64, Duration)> = pool.install(|| {
+        let supported_ok: Vec<Option<(String, i64, Duration)>> = discovered
+            .supported_targets
+            .par_iter()
+            .map(|target| {
+                if !all_unchanged.load(std::sync::atomic::Ordering::Relaxed)
+                    || controls.stop_requested().is_some()
+                {
+                    return None;
+                }
+                let entry = existing_files.get(&target.target.root_relative_path)?;
+                let t0 = Instant::now();
+                let Ok(bytes) = std::fs::read(&target.target.absolute_path) else {
+                    all_unchanged.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return None;
+                };
+                let hash = content_hash_bytes(&bytes);
+                let elapsed = t0.elapsed();
+                if hash != entry.content_hash {
+                    all_unchanged.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return None;
+                }
+                Some((entry.language.clone(), bytes.len() as i64, elapsed))
+            })
+            .collect();
+        if !all_unchanged.load(std::sync::atomic::Ordering::Relaxed)
+            || controls.stop_requested().is_some()
+        {
+            return Vec::new();
+        }
+        discovered
+            .unsupported_targets
+            .par_iter()
+            .for_each(|target| {
+                if !all_unchanged.load(std::sync::atomic::Ordering::Relaxed)
+                    || controls.stop_requested().is_some()
+                {
+                    return;
+                }
+                let Some(entry) = existing_files.get(&target.root_relative_path) else {
+                    all_unchanged.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return;
+                };
+                let Ok(bytes) = std::fs::read(&target.absolute_path) else {
+                    all_unchanged.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return;
+                };
+                if content_hash_bytes(&bytes) != entry.content_hash {
+                    all_unchanged.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+        if !all_unchanged.load(std::sync::atomic::Ordering::Relaxed)
+            || controls.stop_requested().is_some()
+        {
+            return Vec::new();
+        }
+        supported_ok.into_iter().flatten().collect()
+    });
+
+    if !all_unchanged.load(std::sync::atomic::Ordering::Relaxed)
+        || controls.stop_requested().is_some()
+        || supported_stats.len() != discovered.supported_targets.len()
+    {
+        return None;
+    }
+
+    controls.enter_phase("extraction_spool");
+    controls.advance(
+        Counter::Extracted,
+        discovered.supported_targets.len() as u64,
+    );
+    controls.advance(Counter::Spooled, discovered.supported_targets.len() as u64);
+    record_profile_phase(profile_phases, "extraction_spool", check_started.elapsed());
+    controls.enter_phase("writer_open");
+    record_profile_phase(profile_phases, "writer_open", Duration::ZERO);
+    controls.enter_phase("artifact_write");
+    record_profile_phase(profile_phases, "artifact_write", Duration::ZERO);
+    record_write_phase_profile(profile_phases, &WritePhaseDurations::default());
+
+    let mut profile = ScanExtractionProfile::default();
+    for (lang, bytes, read_dur) in supported_stats {
+        let lp = profile.language_mut(&lang);
+        lp.files += 1;
+        lp.unchanged_files += 1;
+        lp.bytes += bytes;
+        add_duration_ms(&mut lp.read_duration_ms, read_dur);
+    }
+
+    let report_started = Instant::now();
+    let connection = &artifact.connection;
+    let totals = table_totals(connection, args.json);
+    let artifact_report = match artifact_report_from_connection(db, connection) {
+        Ok(report) => report,
+        Err(_) => return None,
+    };
+    let latest_rev = latest_revision_id(connection);
+    let file_rows = scan_file_row_attribution(connection, args.json);
+    record_profile_phase(profile_phases, "report_queries", report_started.elapsed());
+
+    let mut report = base_report(
+        ReportStatus::NoChange,
+        ReportOperation::Scan,
+        mode,
+        input.clone(),
+    )
+    .with_artifact(artifact_report)
+    .with_revision(ReportRevision {
+        latest_revision_id: latest_rev,
+        created_revision_id: None,
+    })
+    .with_totals(totals)
+    .with_profile(scan_profile(
+        scan_started,
+        profile_phases,
+        &profile.languages,
+    ));
+    report.counts.files_scanned =
+        (discovered.supported_targets.len() + discovered.unsupported_files) as i64;
+    report.counts.files_changed = 0;
+    report.counts.files_unchanged = total_snapshot as i64;
+    report.counts.files_unsupported = discovered.unsupported_files as i64;
+    report.counts.files_deleted = 0;
+    report.counts.files_failed = 0;
+    report.counts.file_rows_truncated = file_rows.truncated;
+    report.counts.file_rows = file_rows.rows;
+    report.warnings.extend(
+        discovered
+            .slow_file_skips
+            .iter()
+            .map(slow_file_skipped_diagnostic),
+    );
+    Some(outcome(report, 0, args.json))
 }
 
 fn unknown_index_level_diagnostic(db: &Path, recorded: &str) -> ReportDiagnostic {
@@ -2819,14 +3177,22 @@ mod tests {
         let unchanged = fixture.write("src/unchanged.rs", "pub fn unchanged() {}\n");
         let changed = fixture.write("src/changed.rs", "pub fn changed() {}\n");
         let unchanged_snapshot = read_source_snapshot(&unchanged).unwrap();
-        let mut existing_hashes = BTreeMap::new();
+        let mut existing_hashes = HashMap::new();
         existing_hashes.insert(
             unchanged.root_relative_path.clone(),
-            unchanged_snapshot.content_hash.clone(),
+            ExistingFileEntry {
+                content_hash: unchanged_snapshot.content_hash.clone(),
+                language: "rust".to_string(),
+                status: "indexed".to_string(),
+            },
         );
         existing_hashes.insert(
             changed.root_relative_path.clone(),
-            "blake3:stale".to_string(),
+            ExistingFileEntry {
+                content_hash: "blake3:stale".to_string(),
+                language: "rust".to_string(),
+                status: "indexed".to_string(),
+            },
         );
         let extracted_paths = std::sync::Mutex::new(Vec::new());
 
@@ -3095,10 +3461,14 @@ mod tests {
         };
 
         let unchanged_snapshot = read_source_snapshot(&unchanged).unwrap();
-        let mut existing_hashes = BTreeMap::new();
+        let mut existing_hashes = HashMap::new();
         existing_hashes.insert(
             unchanged.root_relative_path.clone(),
-            unchanged_snapshot.content_hash.clone(),
+            ExistingFileEntry {
+                content_hash: unchanged_snapshot.content_hash.clone(),
+                language: "rust".to_string(),
+                status: "indexed".to_string(),
+            },
         );
 
         let targets = vec![
@@ -3180,14 +3550,22 @@ mod tests {
         let fixture = ScanFixture::new();
         let left = fixture.write("src/left.rs", "pub fn left() {}\n");
         let right = fixture.write("src/right.rs", "pub fn right() {}\n");
-        let mut existing_hashes = BTreeMap::new();
+        let mut existing_hashes = HashMap::new();
         existing_hashes.insert(
             left.root_relative_path.clone(),
-            read_source_snapshot(&left).unwrap().content_hash,
+            ExistingFileEntry {
+                content_hash: read_source_snapshot(&left).unwrap().content_hash,
+                language: "rust".to_string(),
+                status: "indexed".to_string(),
+            },
         );
         existing_hashes.insert(
             right.root_relative_path.clone(),
-            read_source_snapshot(&right).unwrap().content_hash,
+            ExistingFileEntry {
+                content_hash: read_source_snapshot(&right).unwrap().content_hash,
+                language: "rust".to_string(),
+                status: "indexed".to_string(),
+            },
         );
         let extracted_paths = std::sync::Mutex::new(Vec::new());
 

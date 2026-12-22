@@ -21,6 +21,7 @@ struct DiscoveryWalk<'a> {
     entries_seen: u64,
     db_identity: FileIdentity<'a>,
     sidecar_identities: Vec<FileIdentity<'a>>,
+    scope_stack: Vec<(PathBuf, Gitignore)>,
 }
 
 impl DiscoveryWalk<'_> {
@@ -102,11 +103,17 @@ pub struct DiscoveryPolicy {
     /// rules always win over in-tree ignore files.
     caller_matcher: Gitignore,
     /// One matcher per directory that owns ignore files: ancestor
-    /// directories up to the git root, the scan root, and nested
-    /// directories, each anchored at its own directory. Ordered shallowest
-    /// first; consulted in reverse so the deepest matching scope decides.
+    /// directories up to the git root, the scan root, and (for single-file
+    /// policies or tests calling `select_file`) nested directories, each
+    /// anchored at its own directory. Ordered shallowest first; consulted in
+    /// reverse so the deepest matching scope decides.
     scopes: Vec<(PathBuf, Gitignore)>,
-    /// Non-fatal problems loading in-tree ignore files, surfaced through
+    /// Number of leading entries in `scopes` that belong to ancestors of the
+    /// scan root plus the scan root itself. `discover_with_progress` starts
+    /// its scope stack from `scopes[..base_scope_count]` and loads nested
+    /// `.gitignore`/`.julieignore` files lazily in a single directory pass.
+    base_scope_count: usize,
+    /// Non-fatal problems loading ancestor/root ignore files, surfaced through
     /// `DiscoverySummary::errors`.
     warnings: Vec<DiscoveryError>,
 }
@@ -115,13 +122,20 @@ pub struct DiscoveryPolicy {
 pub struct SupportedTarget {
     pub target: FileTarget,
     pub language: String,
+    pub file_bytes: u64,
 }
 
 impl SupportedTarget {
+    #[cfg(test)]
     pub fn new(target: FileTarget, language: impl Into<String>) -> Self {
+        Self::with_bytes(target, language, 0)
+    }
+
+    pub fn with_bytes(target: FileTarget, language: impl Into<String>, file_bytes: u64) -> Self {
         Self {
             target,
             language: language.into(),
+            file_bytes,
         }
     }
 }
@@ -172,7 +186,17 @@ impl DiscoveryPolicy {
         db_path: &Path,
         ignore_files: &[PathBuf],
     ) -> Result<Self, PathPolicyError> {
-        Self::build_excluding(root, db_path, DiscoveryExclusions::default(), ignore_files)
+        let mut policy =
+            Self::build_excluding(root, db_path, DiscoveryExclusions::default(), ignore_files)?;
+        let mut ignored_warnings = Vec::new();
+        collect_nested_scopes(
+            root,
+            root,
+            &policy.caller_matcher,
+            &mut policy.scopes,
+            &mut ignored_warnings,
+        );
+        Ok(policy)
     }
 
     pub fn build_excluding(
@@ -190,7 +214,7 @@ impl DiscoveryPolicy {
         }
         let root_files = [root.join(".gitignore"), root.join(".julieignore")];
         add_dir_scope(root, &root_files, root, &mut scopes, &mut warnings);
-        collect_nested_scopes(root, root, &caller_matcher, &mut scopes, &mut warnings);
+        let base_scope_count = scopes.len();
         Ok(Self {
             root: root.to_path_buf(),
             db_path: db_path.to_path_buf(),
@@ -198,6 +222,7 @@ impl DiscoveryPolicy {
             exclusions,
             caller_matcher,
             scopes,
+            base_scope_count,
             warnings,
         })
     }
@@ -223,6 +248,7 @@ impl DiscoveryPolicy {
         }
         let root_files = [root.join(".gitignore"), root.join(".julieignore")];
         add_dir_scope(root, &root_files, root, &mut scopes, &mut warnings);
+        let base_scope_count = scopes.len();
         collect_ancestor_chain_scopes(
             root,
             target_absolute_path,
@@ -237,6 +263,7 @@ impl DiscoveryPolicy {
             exclusions: DiscoveryExclusions::default(),
             caller_matcher,
             scopes,
+            base_scope_count,
             warnings,
         })
     }
@@ -340,8 +367,9 @@ impl DiscoveryPolicy {
                 .iter()
                 .map(|path| FileIdentity::new(path))
                 .collect(),
+            scope_stack: self.scopes[..self.base_scope_count].to_vec(),
         };
-        self.discover_dir(&self.root, &mut summary, &mut walk);
+        self.discover_dir(&self.root, "", true, &mut summary, &mut walk);
         summary
             .supported_targets
             .sort_by(|left, right| left.root_relative_path.cmp(&right.root_relative_path));
@@ -361,8 +389,15 @@ impl DiscoveryPolicy {
         summary
     }
 
-    fn discover_dir(&self, dir: &Path, summary: &mut DiscoverySummary, walk: &mut DiscoveryWalk) {
-        let entries =
+    fn discover_dir(
+        &self,
+        dir: &Path,
+        dir_relative: &str,
+        is_root: bool,
+        summary: &mut DiscoverySummary,
+        walk: &mut DiscoveryWalk,
+    ) {
+        let read_dir =
             match fs::read_dir(dir) {
                 Ok(entries) => entries,
                 Err(error) => {
@@ -374,26 +409,72 @@ impl DiscoveryPolicy {
                 }
             };
 
-        for entry in entries {
-            walk.tick();
-            let entry = match entry {
-                Ok(entry) => entry,
+        let mut entries = Vec::new();
+        let mut has_ignore_file = false;
+        for entry in read_dir {
+            match entry {
+                Ok(entry) => {
+                    if !is_root && !has_ignore_file {
+                        let name = entry.file_name();
+                        if name.to_str().is_some_and(|name| {
+                            name.eq_ignore_ascii_case(".gitignore")
+                                || name.eq_ignore_ascii_case(".julieignore")
+                        }) {
+                            has_ignore_file = true;
+                        }
+                    }
+                    entries.push(entry);
+                }
                 Err(error) => {
+                    walk.tick();
                     summary.errors.push(self.discovery_error(
                         dir,
                         format!("source directory entry could not be read: {error}"),
                     ));
-                    continue;
                 }
-            };
+            }
+        }
+
+        let prev_scope_len = walk.scope_stack.len();
+        if has_ignore_file {
+            let files = [dir.join(".gitignore"), dir.join(".julieignore")];
+            add_dir_scope(
+                dir,
+                &files,
+                &self.root,
+                &mut walk.scope_stack,
+                &mut summary.errors,
+            );
+        }
+
+        for entry in entries {
+            walk.tick();
             let path = entry.path();
-            let relative = match crate::paths::root_relative_unix(&self.root, &path) {
-                Ok(relative) => relative,
-                Err(error) => {
-                    summary.errors.push(
-                        self.discovery_error(&path, format!("source path was invalid: {error:?}")),
-                    );
-                    continue;
+            let file_name_os = entry.file_name();
+            let (name_str, relative) = match file_name_os.to_str() {
+                Some(name) => {
+                    let relative = if dir_relative.is_empty() {
+                        name.to_string()
+                    } else {
+                        let mut rel = String::with_capacity(dir_relative.len() + 1 + name.len());
+                        rel.push_str(dir_relative);
+                        rel.push('/');
+                        rel.push_str(name);
+                        rel
+                    };
+                    (Some(name), relative)
+                }
+                None => {
+                    match crate::paths::root_relative_unix(&self.root, &path) {
+                        Ok(relative) => (None, relative),
+                        Err(error) => {
+                            summary.errors.push(self.discovery_error(
+                                &path,
+                                format!("source path was invalid: {error:?}"),
+                            ));
+                            continue;
+                        }
+                    }
                 }
             };
             let file_type = match entry.file_type() {
@@ -410,12 +491,24 @@ impl DiscoveryPolicy {
                 continue;
             }
             if file_type.is_dir() {
-                if is_hard_excluded(&path, &relative, &walk.db_identity, &self.exclusions).0
-                    || self.is_ignored(&relative, true)
+                let hard_excluded = name_str.is_some_and(|name| HARD_EXCLUDE_DIRS.contains(&name))
+                    || self.exclusions.excludes(&path)
+                    || walk.db_identity.matches(&path).0
+                    || HARD_EXCLUDE_SUFFIXES
+                        .iter()
+                        .any(|suffix| relative.ends_with(suffix));
+                if hard_excluded
+                    || decide_ignored_at_path(
+                        &self.caller_matcher,
+                        &walk.scope_stack,
+                        &path,
+                        &relative,
+                        true,
+                    ) == Some(true)
                 {
                     continue;
                 }
-                self.discover_dir(&path, summary, walk);
+                self.discover_dir(&path, &relative, false, summary, walk);
                 continue;
             }
             if !file_type.is_file() {
@@ -428,40 +521,72 @@ impl DiscoveryPolicy {
             if self.exclusions.excludes(&path) {
                 continue;
             }
+            let (same_db, db_metadata) = walk.db_identity.matches(&path);
+            let hard_excluded = same_db
+                || name_str.is_some_and(|name| HARD_EXCLUDE_DIRS.contains(&name))
+                || HARD_EXCLUDE_SUFFIXES
+                    .iter()
+                    .any(|suffix| relative.ends_with(suffix));
+            if hard_excluded
+                || decide_ignored_at_path(
+                    &self.caller_matcher,
+                    &walk.scope_stack,
+                    &path,
+                    &relative,
+                    false,
+                ) == Some(true)
+            {
+                summary.unsupported_files += 1;
+                continue;
+            }
+
+            // On Unix, `DirEntry::metadata()` issues `lstat()` on the live inode.
+            // On Windows, `DirEntry::metadata()` reads `WIN32_FIND_DATAW` from
+            // the directory entry, which can lag behind hard-link writes; query
+            // live `fs::metadata` there so the 1 MiB source cap cannot be
+            // bypassed via hard links.
+            let entry_metadata = if cfg!(unix) {
+                db_metadata.or_else(|| entry.metadata().ok())
+            } else {
+                db_metadata.or_else(|| candidate_metadata(&path).ok())
+            };
+            let file_bytes = match entry_metadata {
+                Some(metadata) => metadata.len(),
+                None => candidate_metadata(&path).map(|m| m.len()).unwrap_or(0),
+            };
+            if file_bytes > MAX_SOURCE_FILE_BYTES as u64 {
+                summary.unsupported_files += 1;
+                summary.slow_file_skips.push(DiscoveryError {
+                    path: path.display().to_string(),
+                    root_relative_path: relative,
+                    message: slow_file_skip_message(),
+                });
+                continue;
+            }
+
             let target = FileTarget {
                 absolute_path: path,
                 root_relative_path: relative,
             };
-            match self.select_file_with_identity(&target, &walk.db_identity) {
-                FileSelection::Supported { language } => {
-                    summary
-                        .supported_targets
-                        .push(SupportedTarget::new(target.clone(), language));
+            match language_for_path(&target.absolute_path) {
+                Some(language) => {
+                    summary.supported_targets.push(SupportedTarget::with_bytes(
+                        target.clone(),
+                        language,
+                        file_bytes,
+                    ));
                     summary.supported_files.push(target);
                 }
-                FileSelection::Unsupported { reason } => {
+                None => {
                     summary.unsupported_files += 1;
-                    match reason {
-                        UnsupportedReason::Oversized => {
-                            summary.slow_file_skips.push(DiscoveryError {
-                                path: target.absolute_path.display().to_string(),
-                                root_relative_path: target.root_relative_path.clone(),
-                                message: slow_file_skip_message(),
-                            });
-                        }
-                        UnsupportedReason::UnsupportedExtension => {
-                            if !self.is_artifact_sidecar(
-                                &target.absolute_path,
-                                &walk.sidecar_identities,
-                            ) {
-                                summary.unsupported_targets.push(target);
-                            }
-                        }
-                        UnsupportedReason::Ignored | UnsupportedReason::HardExcluded => {}
+                    if !self.is_artifact_sidecar(&target.absolute_path, &walk.sidecar_identities) {
+                        summary.unsupported_targets.push(target);
                     }
                 }
             }
         }
+
+        walk.scope_stack.truncate(prev_scope_len);
     }
 
     fn discovery_error(&self, path: &Path, message: String) -> DiscoveryError {
@@ -544,6 +669,31 @@ fn decide_ignored(
         Match::None => {}
     }
     let absolute = root.join(relative);
+    decide_ignored_in_scopes(scopes, &absolute, is_dir)
+}
+
+/// Same as [`decide_ignored`], taking the already-materialized absolute path
+/// directly so the directory walk never allocates `root.join(relative)`.
+fn decide_ignored_at_path(
+    caller_matcher: &Gitignore,
+    scopes: &[(PathBuf, Gitignore)],
+    absolute: &Path,
+    relative: &str,
+    is_dir: bool,
+) -> Option<bool> {
+    match caller_matcher.matched(relative, is_dir) {
+        Match::Ignore(_) => return Some(true),
+        Match::Whitelist(_) => return Some(false),
+        Match::None => {}
+    }
+    decide_ignored_in_scopes(scopes, absolute, is_dir)
+}
+
+fn decide_ignored_in_scopes(
+    scopes: &[(PathBuf, Gitignore)],
+    absolute: &Path,
+    is_dir: bool,
+) -> Option<bool> {
     for (dir, matcher) in scopes.iter().rev() {
         let Ok(scope_relative) = absolute.strip_prefix(dir) else {
             continue;
@@ -632,6 +782,7 @@ fn collect_ancestor_chain_scopes(
 /// mirrors discovery: symlinks and hard-excluded directories are skipped, and
 /// ignored directories are not descended into, because git never reads ignore
 /// files inside excluded directories.
+#[cfg(test)]
 fn collect_nested_scopes(
     root: &Path,
     dir: &Path,
@@ -2116,6 +2267,38 @@ mod tests {
         }
         assert_eq!(summary.supported_targets[0].language, "rust");
         assert_eq!(summary.supported_targets[1].language, "python");
+    }
+
+    #[test]
+    fn discover_honors_mixed_case_nested_gitignore_when_filesystem_is_case_insensitive() {
+        let fixture = DiscoveryFixture::new();
+        fixture.write("sub/.GitIgnore", "ignored.rs\n");
+        let ignored = fixture.write("sub/ignored.rs", "fn ignored() {}\n");
+        let kept = fixture.write("sub/kept.rs", "fn kept() {}\n");
+
+        // Only expect `.GitIgnore` to apply when the host filesystem resolves
+        // `sub/.gitignore` to `sub/.GitIgnore` (Windows, default macOS).
+        let fs_case_insensitive = fixture.root().join("sub/.gitignore").is_file();
+        let policy = DiscoveryPolicy::build_excluding(
+            fixture.root(),
+            &fixture.root().join("artifact.sqlite"),
+            DiscoveryExclusions::default(),
+            &[],
+        )
+        .unwrap();
+        let summary = policy.discover();
+        let paths: Vec<&str> = summary
+            .supported_files
+            .iter()
+            .map(|f| f.root_relative_path.as_str())
+            .collect();
+        assert!(paths.contains(&kept.root_relative_path.as_str()));
+        if fs_case_insensitive {
+            assert!(
+                !paths.contains(&ignored.root_relative_path.as_str()),
+                "nested mixed-case .GitIgnore must be honored on case-insensitive filesystems"
+            );
+        }
     }
 
     struct DiscoveryFixture {

@@ -272,16 +272,10 @@ fn access_parts<'tree>(
         ("csharp" | "razor", "member_access_expression") => {
             named_fields(node, "expression", "name")
         }
-        ("csharp" | "razor", "conditional_access_expression") => {
-            let mut cursor = node.walk();
-            let binding = node
-                .named_children(&mut cursor)
-                .find(|child| child.kind() == "member_binding_expression")?;
-            Some((
-                node.child_by_field_name("condition")?,
-                binding.child_by_field_name("name")?,
-            ))
-        }
+        ("csharp" | "razor", "member_binding_expression") => Some((
+            csharp_enclosing_conditional_condition(node)?,
+            node.child_by_field_name("name")?,
+        )),
         ("vbnet", "member_access" | "null_conditional_member_access") => {
             named_fields(node, "object", "member")
         }
@@ -323,6 +317,40 @@ fn access_parts<'tree>(
         ("elixir", "access_call") => named_fields(node, "target", "key"),
         _ => None,
     }
+}
+
+/// For a C# or Razor `member_binding_expression` (`.Member`), find the
+/// `condition` of the enclosing `conditional_access_expression` that binds it.
+/// Handles both tree-sitter-c-sharp 0.25+ (`a?.M()`, `a?.Inner.M()`, `a?.b?.M()`)
+/// and older layouts where `member_binding_expression` is a direct child of
+/// `conditional_access_expression`.
+fn csharp_enclosing_conditional_condition<'tree>(mut node: Node<'tree>) -> Option<Node<'tree>> {
+    while let Some(parent) = node.parent() {
+        match parent.kind() {
+            "conditional_access_expression" => {
+                let condition = parent.child_by_field_name("condition")?;
+                if condition.id() != node.id() {
+                    return Some(condition);
+                }
+                node = parent;
+            }
+            "member_access_expression" | "element_access_expression"
+                if parent.child_by_field_name("expression").map(|e| e.id()) == Some(node.id()) =>
+            {
+                node = parent;
+            }
+            "invocation_expression"
+                if parent.child_by_field_name("function").map(|f| f.id()) == Some(node.id()) =>
+            {
+                node = parent;
+            }
+            "postfix_unary_expression" => {
+                node = parent;
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
 fn call_parts<'tree>(language: &str, node: Node<'tree>) -> Option<(Node<'tree>, Node<'tree>)> {

@@ -39,8 +39,8 @@ use crate::model::{
     ArtifactComplexityMetric, ArtifactFile, ArtifactIdentifier, ArtifactLiteral,
     ArtifactPendingRelationship, ArtifactRelationship, ArtifactSourceRegion,
     ArtifactStructuralFact, ArtifactSymbol, ArtifactSymbolAnnotation, ArtifactTypeArgument,
-    ArtifactTypeFact, FileStatus, ReferenceSiteConflictFile, ReferenceSiteConflictSite,
-    ReferenceSiteConflicts, RevisionChangeKind, RowCounts,
+    ArtifactTypeArgumentUsage, ArtifactTypeFact, FileStatus, ReferenceSiteConflictFile,
+    ReferenceSiteConflictSite, ReferenceSiteConflicts, RevisionChangeKind, RowCounts,
 };
 
 use super::ExistingFile;
@@ -80,35 +80,69 @@ pub(super) mod writer_prepare_metrics {
     }
 }
 
-/// Maximum rows per multi-row `INSERT` across the high-volume row families.
-/// 64 rows reaches essentially the same SQLite per-row throughput as 256 while
-/// batching typical 64–255 row files instead of falling back to single-row
-/// inserts. Each table's effective chunk is clamped to `variable_limit / cols`,
-/// so a low runtime limit (the writer-contract test sets 64) is always honored.
-const SYMBOL_MAX_CHUNK: usize = 64;
-const SYMBOL_ANNOTATION_MAX_CHUNK: usize = 64;
-const REFERENCE_SITE_MAX_CHUNK: usize = 64;
-const IDENTIFIER_MAX_CHUNK: usize = 64;
-const RELATIONSHIP_MAX_CHUNK: usize = 64;
-const PENDING_RELATIONSHIP_MAX_CHUNK: usize = 64;
-const TYPE_FACT_MAX_CHUNK: usize = 64;
-const LITERAL_MAX_CHUNK: usize = 64;
-const STRUCTURAL_FACT_MAX_CHUNK: usize = 64;
-const SOURCE_REGION_MAX_CHUNK: usize = 64;
-const COMPLEXITY_METRIC_MAX_CHUNK: usize = 64;
+/// Two-tier multi-row `INSERT` chunking across all fact tables:
+/// - `MAX_CHUNK` (128) handles high-volume files with minimal SQLite round-trips.
+/// - `SMALL_CHUNK` (16) catches medium files and tails that would otherwise drop
+///   to single-row inserts.
+///
+/// File-constant columns (`file_id`, `path`, `language`) are bound ONCE as
+/// `?1`, `?2`, `?3` and reused across every row tuple in the multi-row
+/// statement, eliminating redundant `SQLITE_TRANSIENT` copies in `rusqlite`.
+/// Each chunk size is clamped against `SQLITE_LIMIT_VARIABLE_NUMBER`.
+const LARGE_CHUNK: usize = 128;
+const SMALL_CHUNK: usize = 16;
+
+struct TieredStmt<'tx> {
+    single: CachedStatement<'tx>,
+    small: Option<(CachedStatement<'tx>, usize)>,
+    large: CachedStatement<'tx>,
+    large_chunk: usize,
+}
+
+impl<'tx> TieredStmt<'tx> {
+    fn prepare(
+        tx: &'tx Transaction<'_>,
+        insert_prefix: &str,
+        shared_cols: usize,
+        per_row_cols: usize,
+    ) -> rusqlite::Result<Self> {
+        let large_chunk =
+            chunk_size_for_shared_columns(tx, LARGE_CHUNK, shared_cols, per_row_cols)?;
+        let single_sql = multi_row_insert_shared_sql(insert_prefix, shared_cols, per_row_cols, 1);
+        let large_sql =
+            multi_row_insert_shared_sql(insert_prefix, shared_cols, per_row_cols, large_chunk);
+        let small = if large_chunk > SMALL_CHUNK {
+            let small_sql =
+                multi_row_insert_shared_sql(insert_prefix, shared_cols, per_row_cols, SMALL_CHUNK);
+            Some((tx.prepare_cached(&small_sql)?, SMALL_CHUNK))
+        } else {
+            None
+        };
+        Ok(Self {
+            single: tx.prepare_cached(&single_sql)?,
+            small,
+            large: tx.prepare_cached(&large_sql)?,
+            large_chunk,
+        })
+    }
+}
 
 pub(super) struct FileRowInserters<'tx> {
     files: CachedStatement<'tx>,
     revision_file_changes: CachedStatement<'tx>,
-    symbols: CachedStatement<'tx>,
-    symbols_multi: CachedStatement<'tx>,
-    symbol_chunk: usize,
+    symbols: TieredStmt<'tx>,
     symbol_parent_update: CachedStatement<'tx>,
 }
 
+const SYMBOLS_INSERT_PREFIX: &str = "INSERT INTO symbols
+ (file_id, path, language, symbol_id, name, kind, signature, doc_comment,
+  visibility, parent_symbol_id, start_line, start_column, end_line, end_column,
+  start_byte, end_byte, body_start_line, body_start_column, body_end_line,
+  body_end_column, body_start_byte, body_end_byte, body_hash, semantic_group,
+  confidence, content_type, is_test, test_container, test_lifecycle, metadata_json)";
+
 impl<'tx> FileRowInserters<'tx> {
     pub(super) fn prepare(tx: &'tx Transaction<'_>) -> rusqlite::Result<Self> {
-        let symbol_chunk = chunk_size_for_columns(tx, SYMBOL_MAX_CHUNK, 30)?;
         let inserters = Self {
             files: tx.prepare_cached(
                 "INSERT INTO files
@@ -120,19 +154,7 @@ impl<'tx> FileRowInserters<'tx> {
                 "INSERT INTO revision_file_changes (revision_id, file_id, path, change_kind)
                  VALUES (?1, ?2, ?3, ?4)",
             )?,
-            symbols: tx.prepare_cached(
-                "INSERT INTO symbols
-                 (symbol_id, file_id, path, language, name, kind, signature, doc_comment,
-                  visibility, parent_symbol_id, start_line, start_column, end_line, end_column,
-                  start_byte, end_byte, body_start_line, body_start_column, body_end_line,
-                  body_end_column, body_start_byte, body_end_byte, body_hash, semantic_group,
-                  confidence, content_type, is_test, test_container, test_lifecycle, metadata_json)
-                 VALUES
-                 (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                  ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
-            )?,
-            symbols_multi: tx.prepare_cached(&symbols_multi_insert_sql(symbol_chunk))?,
-            symbol_chunk,
+            symbols: TieredStmt::prepare(tx, SYMBOLS_INSERT_PREFIX, 3, 27)?,
             symbol_parent_update: tx
                 .prepare_cached("UPDATE symbols SET parent_symbol_id = ?1 WHERE symbol_id = ?2")?,
         };
@@ -182,13 +204,7 @@ impl<'tx> FileRowInserters<'tx> {
         file: &ArtifactFile,
         parent_lookup: Option<&SymbolLookup<'_>>,
     ) -> rusqlite::Result<i64> {
-        insert_symbol_rows(
-            &mut self.symbols,
-            &mut self.symbols_multi,
-            self.symbol_chunk,
-            file,
-            parent_lookup,
-        )
+        insert_symbol_rows(&mut self.symbols, file, parent_lookup)
     }
 
     pub(super) fn update_symbol_parents<'a>(
@@ -199,39 +215,74 @@ impl<'tx> FileRowInserters<'tx> {
     }
 }
 
+const SYMBOL_ANNOTATIONS_INSERT_PREFIX: &str = "INSERT INTO symbol_annotations
+ (annotation_id, symbol_id, annotation, annotation_key, raw_text, carrier, metadata_json)";
+
+const REFERENCE_SITES_INSERT_PREFIX: &str = "INSERT OR IGNORE INTO reference_sites
+ (file_id, path, language, reference_site_id, containing_symbol_id,
+  start_line, start_column, end_line, end_column, start_byte, end_byte,
+  is_exact, provenance)";
+
+const IDENTIFIERS_INSERT_PREFIX: &str = "INSERT INTO identifiers
+ (file_id, path, language, identifier_id, reference_site_id, name, kind,
+  containing_symbol_id, start_line, start_column, end_line,
+  end_column, start_byte, end_byte, confidence, code_context, metadata_json)";
+
+const RELATIONSHIPS_INSERT_PREFIX: &str = "INSERT INTO relationships
+ (file_id, path, relationship_id, reference_site_id, from_symbol_id, to_symbol_id,
+  kind, start_line, start_column, end_line, end_column, start_byte, end_byte,
+  confidence, metadata_json)";
+
+const PENDING_RELATIONSHIPS_INSERT_PREFIX: &str = "INSERT INTO pending_relationships
+ (file_id, path, pending_relationship_id, reference_site_id, from_symbol_id,
+  caller_scope_symbol_id, kind, target_display_name, target_terminal_name,
+  target_receiver, target_namespace_json, target_import_context, start_line,
+  start_column, end_line, end_column, start_byte, end_byte, confidence, metadata_json)";
+
+const TYPE_FACTS_INSERT_PREFIX: &str = "INSERT INTO type_facts
+ (language, type_fact_id, symbol_id, resolved_type, generic_params_json,
+  constraints_json, is_inferred, metadata_json)";
+
+const TYPE_ARGUMENT_USAGES_INSERT_PREFIX: &str = "INSERT INTO type_argument_usages
+ (file_id, path, language, usage_id, identifier_id, metadata_json)";
+
+const TYPE_ARGUMENTS_INSERT_PREFIX: &str = "INSERT INTO type_arguments
+ (type_argument_id, usage_id, parent_type_argument_id, ordinal, type_name)";
+
+const LITERALS_INSERT_PREFIX: &str = "INSERT INTO literals
+ (file_id, path, language, literal_id, literal_text, kind, carrier, arg_position,
+  containing_symbol_id, start_line, start_column, end_line, end_column, start_byte,
+  end_byte, confidence, metadata_json)";
+
+const SOURCE_REGIONS_INSERT_PREFIX: &str = "INSERT INTO source_regions
+ (file_id, path, language, source_region_id, kind, containing_symbol_id,
+  start_line, start_column, end_line, end_column, start_byte, end_byte,
+  metadata_json)";
+
+const STRUCTURAL_FACTS_INSERT_PREFIX: &str = "INSERT INTO structural_facts
+ (file_id, path, language, structural_fact_id, pattern_id, capture_name,
+  node_kind, containing_symbol_id, start_line, start_column, end_line,
+  end_column, start_byte, end_byte, confidence, metadata_json)";
+
+const COMPLEXITY_METRICS_INSERT_PREFIX: &str = "INSERT INTO complexity_metrics
+ (file_id, path, language, complexity_metric_id, scope, symbol_id, algorithm_id,
+  covered_lines, covered_bytes, decision_count, loop_count, max_nesting_depth,
+  parameter_count, start_line, start_column, end_line, end_column, start_byte,
+  end_byte, metadata_json)";
+
 pub(super) struct ChildRowInserters<'tx> {
-    symbol_annotations: CachedStatement<'tx>,
-    symbol_annotations_multi: CachedStatement<'tx>,
-    symbol_annotation_chunk: usize,
-    reference_sites: CachedStatement<'tx>,
-    reference_sites_multi: CachedStatement<'tx>,
-    reference_site_chunk: usize,
-    identifiers: CachedStatement<'tx>,
-    identifiers_multi: CachedStatement<'tx>,
-    identifier_chunk: usize,
-    relationships: CachedStatement<'tx>,
-    relationships_multi: CachedStatement<'tx>,
-    relationship_chunk: usize,
-    pending_relationships: CachedStatement<'tx>,
-    pending_relationships_multi: CachedStatement<'tx>,
-    pending_relationship_chunk: usize,
-    type_facts: CachedStatement<'tx>,
-    type_facts_multi: CachedStatement<'tx>,
-    type_fact_chunk: usize,
-    type_argument_usages: CachedStatement<'tx>,
-    type_arguments: CachedStatement<'tx>,
-    literals: CachedStatement<'tx>,
-    literals_multi: CachedStatement<'tx>,
-    literal_chunk: usize,
-    source_regions: CachedStatement<'tx>,
-    source_regions_multi: CachedStatement<'tx>,
-    source_region_chunk: usize,
-    structural_facts: CachedStatement<'tx>,
-    structural_facts_multi: CachedStatement<'tx>,
-    structural_fact_chunk: usize,
-    complexity_metrics: CachedStatement<'tx>,
-    complexity_metrics_multi: CachedStatement<'tx>,
-    complexity_metric_chunk: usize,
+    symbol_annotations: TieredStmt<'tx>,
+    reference_sites: TieredStmt<'tx>,
+    identifiers: TieredStmt<'tx>,
+    relationships: TieredStmt<'tx>,
+    pending_relationships: TieredStmt<'tx>,
+    type_facts: TieredStmt<'tx>,
+    type_argument_usages: TieredStmt<'tx>,
+    type_arguments: TieredStmt<'tx>,
+    literals: TieredStmt<'tx>,
+    source_regions: TieredStmt<'tx>,
+    structural_facts: TieredStmt<'tx>,
+    complexity_metrics: TieredStmt<'tx>,
     parse_diagnostics: CachedStatement<'tx>,
     file_row_counts: CachedStatement<'tx>,
     reference_site_conflicts: ReferenceSiteConflicts,
@@ -251,135 +302,29 @@ impl<'tx> ChildRowInserters<'tx> {
             Some(level) => Some(level.to_string()),
             None => crate::metadata::read_index_level(tx)?,
         };
-        let symbol_annotation_chunk = chunk_size_for_columns(tx, SYMBOL_ANNOTATION_MAX_CHUNK, 7)?;
-        let reference_site_chunk = chunk_size_for_columns(tx, REFERENCE_SITE_MAX_CHUNK, 13)?;
-        let identifier_chunk = chunk_size_for_columns(tx, IDENTIFIER_MAX_CHUNK, 17)?;
-        let relationship_chunk = chunk_size_for_columns(tx, RELATIONSHIP_MAX_CHUNK, 15)?;
-        let pending_relationship_chunk =
-            chunk_size_for_columns(tx, PENDING_RELATIONSHIP_MAX_CHUNK, 20)?;
-        let type_fact_chunk = chunk_size_for_columns(tx, TYPE_FACT_MAX_CHUNK, 8)?;
-        let literal_chunk = chunk_size_for_columns(tx, LITERAL_MAX_CHUNK, 17)?;
-        let structural_fact_chunk = structural_fact_chunk_size(tx)?;
-        let source_region_chunk = source_region_chunk_size(tx)?;
-        let complexity_metric_chunk = complexity_metric_chunk_size(tx)?;
         let inserters = Self {
-            symbol_annotations: tx.prepare_cached(
-                "INSERT INTO symbol_annotations
-                 (annotation_id, symbol_id, annotation, annotation_key, raw_text, carrier,
-                  metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            symbol_annotations: TieredStmt::prepare(tx, SYMBOL_ANNOTATIONS_INSERT_PREFIX, 0, 7)?,
+            reference_sites: TieredStmt::prepare(tx, REFERENCE_SITES_INSERT_PREFIX, 3, 10)?,
+            identifiers: TieredStmt::prepare(tx, IDENTIFIERS_INSERT_PREFIX, 3, 14)?,
+            relationships: TieredStmt::prepare(tx, RELATIONSHIPS_INSERT_PREFIX, 2, 13)?,
+            pending_relationships: TieredStmt::prepare(
+                tx,
+                PENDING_RELATIONSHIPS_INSERT_PREFIX,
+                2,
+                18,
             )?,
-            symbol_annotations_multi: tx.prepare_cached(&symbol_annotations_multi_insert_sql(
-                symbol_annotation_chunk,
-            ))?,
-            symbol_annotation_chunk,
-            reference_sites: tx.prepare_cached(
-                "INSERT OR IGNORE INTO reference_sites
-                 (reference_site_id, file_id, path, language, containing_symbol_id,
-                  start_line, start_column, end_line, end_column, start_byte, end_byte,
-                  is_exact, provenance)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            type_facts: TieredStmt::prepare(tx, TYPE_FACTS_INSERT_PREFIX, 1, 7)?,
+            type_argument_usages: TieredStmt::prepare(
+                tx,
+                TYPE_ARGUMENT_USAGES_INSERT_PREFIX,
+                3,
+                3,
             )?,
-            reference_sites_multi: tx
-                .prepare_cached(&reference_sites_multi_insert_sql(reference_site_chunk))?,
-            reference_site_chunk,
-            identifiers: tx.prepare_cached(
-                "INSERT INTO identifiers
-                 (identifier_id, reference_site_id, file_id, path, language, name, kind,
-                  containing_symbol_id, start_line, start_column, end_line,
-                  end_column, start_byte, end_byte, confidence, code_context, metadata_json)
-                 VALUES
-                 (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                  ?17)",
-            )?,
-            identifiers_multi: tx
-                .prepare_cached(&identifiers_multi_insert_sql(identifier_chunk))?,
-            identifier_chunk,
-            relationships: tx.prepare_cached(
-                "INSERT INTO relationships
-                 (relationship_id, reference_site_id, from_symbol_id, to_symbol_id, file_id, path,
-                  kind, start_line, start_column, end_line, end_column, start_byte, end_byte,
-                  confidence, metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-            )?,
-            relationships_multi: tx
-                .prepare_cached(&relationships_multi_insert_sql(relationship_chunk))?,
-            relationship_chunk,
-            pending_relationships: tx.prepare_cached(
-                "INSERT INTO pending_relationships
-                 (pending_relationship_id, reference_site_id, from_symbol_id,
-                  caller_scope_symbol_id, file_id, path, kind, target_display_name,
-                  target_terminal_name, target_receiver,
-                  target_namespace_json, target_import_context, start_line, start_column,
-                  end_line, end_column, start_byte, end_byte, confidence, metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                         ?16, ?17, ?18, ?19, ?20)",
-            )?,
-            pending_relationships_multi: tx.prepare_cached(
-                &pending_relationships_multi_insert_sql(pending_relationship_chunk),
-            )?,
-            pending_relationship_chunk,
-            type_facts: tx.prepare_cached(
-                "INSERT INTO type_facts
-                 (type_fact_id, symbol_id, language, resolved_type, generic_params_json,
-                  constraints_json, is_inferred, metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            )?,
-            type_facts_multi: tx.prepare_cached(&type_facts_multi_insert_sql(type_fact_chunk))?,
-            type_fact_chunk,
-            type_argument_usages: tx.prepare_cached(
-                "INSERT INTO type_argument_usages
-                 (usage_id, identifier_id, file_id, path, language, metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?,
-            type_arguments: tx.prepare_cached(
-                "INSERT INTO type_arguments
-                 (type_argument_id, usage_id, parent_type_argument_id, ordinal, type_name)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?,
-            literals: tx.prepare_cached(
-                "INSERT INTO literals
-                 (literal_id, file_id, path, language, literal_text, kind, carrier, arg_position,
-                  containing_symbol_id, start_line, start_column, end_line, end_column, start_byte,
-                  end_byte, confidence, metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                         ?17)",
-            )?,
-            literals_multi: tx.prepare_cached(&literals_multi_insert_sql(literal_chunk))?,
-            literal_chunk,
-            source_regions: tx.prepare_cached(
-                "INSERT INTO source_regions
-                 (source_region_id, file_id, path, language, kind, containing_symbol_id,
-                  start_line, start_column, end_line, end_column, start_byte, end_byte,
-                  metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-            )?,
-            source_regions_multi: tx
-                .prepare_cached(&source_regions_multi_insert_sql(source_region_chunk))?,
-            source_region_chunk,
-            structural_facts: tx.prepare_cached(
-                "INSERT INTO structural_facts
-                 (structural_fact_id, file_id, path, language, pattern_id, capture_name,
-                  node_kind, containing_symbol_id, start_line, start_column, end_line,
-                  end_column, start_byte, end_byte, confidence, metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-            )?,
-            structural_facts_multi: tx
-                .prepare_cached(&structural_facts_multi_insert_sql(structural_fact_chunk))?,
-            structural_fact_chunk,
-            complexity_metrics: tx.prepare_cached(
-                "INSERT INTO complexity_metrics
-                 (complexity_metric_id, file_id, path, language, scope, symbol_id, algorithm_id,
-                  covered_lines, covered_bytes, decision_count, loop_count, max_nesting_depth,
-                  parameter_count, start_line, start_column, end_line, end_column, start_byte,
-                  end_byte, metadata_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                         ?17, ?18, ?19, ?20)",
-            )?,
-            complexity_metrics_multi: tx.prepare_cached(&complexity_metrics_multi_insert_sql(
-                complexity_metric_chunk,
-            ))?,
-            complexity_metric_chunk,
+            type_arguments: TieredStmt::prepare(tx, TYPE_ARGUMENTS_INSERT_PREFIX, 0, 5)?,
+            literals: TieredStmt::prepare(tx, LITERALS_INSERT_PREFIX, 3, 14)?,
+            source_regions: TieredStmt::prepare(tx, SOURCE_REGIONS_INSERT_PREFIX, 3, 10)?,
+            structural_facts: TieredStmt::prepare(tx, STRUCTURAL_FACTS_INSERT_PREFIX, 3, 13)?,
+            complexity_metrics: TieredStmt::prepare(tx, COMPLEXITY_METRICS_INSERT_PREFIX, 3, 17)?,
             parse_diagnostics: tx.prepare_cached(
                 "INSERT INTO parse_diagnostics
                  (diagnostic_id, file_id, path, language, kind, message, start_line, start_column,
@@ -421,18 +366,11 @@ impl<'tx> ChildRowInserters<'tx> {
         symbol_lookup: &SymbolLookup<'_>,
         counts: &mut RowCounts,
     ) -> rusqlite::Result<()> {
-        let symbol_annotations = insert_symbol_annotations(
-            &mut self.symbol_annotations,
-            &mut self.symbol_annotations_multi,
-            self.symbol_annotation_chunk,
-            file,
-            symbol_lookup,
-        )?;
+        let symbol_annotations =
+            insert_symbol_annotations(&mut self.symbol_annotations, file, symbol_lookup)?;
         let shared_sites = (!self.identifier_sites).then(|| shared_site_ids(file, symbol_lookup));
         let reference_sites = insert_reference_sites(
             &mut self.reference_sites,
-            &mut self.reference_sites_multi,
-            self.reference_site_chunk,
             file,
             symbol_lookup,
             &mut self.reference_site_conflicts,
@@ -440,33 +378,14 @@ impl<'tx> ChildRowInserters<'tx> {
         )?;
         let identifiers = insert_identifiers(
             &mut self.identifiers,
-            &mut self.identifiers_multi,
-            self.identifier_chunk,
             file,
             symbol_lookup,
             shared_sites.as_ref(),
         )?;
-        let relationships = insert_relationships(
-            &mut self.relationships,
-            &mut self.relationships_multi,
-            self.relationship_chunk,
-            file,
-            symbol_lookup,
-        )?;
-        let pending_relationships = insert_pending_relationships(
-            &mut self.pending_relationships,
-            &mut self.pending_relationships_multi,
-            self.pending_relationship_chunk,
-            file,
-            symbol_lookup,
-        )?;
-        let type_facts = insert_type_facts(
-            &mut self.type_facts,
-            &mut self.type_facts_multi,
-            self.type_fact_chunk,
-            file,
-            symbol_lookup,
-        )?;
+        let relationships = insert_relationships(&mut self.relationships, file, symbol_lookup)?;
+        let pending_relationships =
+            insert_pending_relationships(&mut self.pending_relationships, file, symbol_lookup)?;
+        let type_facts = insert_type_facts(&mut self.type_facts, file, symbol_lookup)?;
         let mut type_argument_usages = 0i64;
         let mut type_arguments = 0i64;
         if !file.type_argument_usages.is_empty() {
@@ -485,34 +404,12 @@ impl<'tx> ChildRowInserters<'tx> {
                 )?;
             }
         }
-        let literals = insert_literals(
-            &mut self.literals,
-            &mut self.literals_multi,
-            self.literal_chunk,
-            file,
-            symbol_lookup,
-        )?;
-        let source_regions = insert_source_regions(
-            &mut self.source_regions,
-            &mut self.source_regions_multi,
-            self.source_region_chunk,
-            file,
-            symbol_lookup,
-        )?;
-        let structural_facts = insert_structural_facts(
-            &mut self.structural_facts,
-            &mut self.structural_facts_multi,
-            self.structural_fact_chunk,
-            file,
-            symbol_lookup,
-        )?;
-        let complexity_metrics = insert_complexity_metrics(
-            &mut self.complexity_metrics,
-            &mut self.complexity_metrics_multi,
-            self.complexity_metric_chunk,
-            file,
-            symbol_lookup,
-        )?;
+        let literals = insert_literals(&mut self.literals, file, symbol_lookup)?;
+        let source_regions = insert_source_regions(&mut self.source_regions, file, symbol_lookup)?;
+        let structural_facts =
+            insert_structural_facts(&mut self.structural_facts, file, symbol_lookup)?;
+        let complexity_metrics =
+            insert_complexity_metrics(&mut self.complexity_metrics, file, symbol_lookup)?;
         let parse_diagnostics = insert_parse_diagnostics_rows(&mut self.parse_diagnostics, file)?;
 
         self.file_row_counts.execute(params![
@@ -643,63 +540,133 @@ pub(super) fn replace_parse_diagnostics(
     Ok(inserted)
 }
 
-fn insert_symbol_rows(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    parent_lookup: Option<&SymbolLookup<'_>>,
-) -> rusqlite::Result<i64> {
-    let mut chunk_rows: Vec<&ArtifactSymbol> = Vec::with_capacity(chunk_size.min(SYMBOL_MAX_CHUNK));
-    let mut chunk_parents: Vec<Option<&str>> = Vec::with_capacity(chunk_size.min(SYMBOL_MAX_CHUNK));
+/// Flushes buffered rows through a three-tier prepared statement set:
+/// full `large` chunks, then `small` chunks for medium tails, then `single`.
+/// Reuses one `Vec<&dyn ToSql>` param buffer across all executions.
+fn execute_tiered<'a, Item, PushShared, PushRow>(
+    tiered: &mut TieredStmt<'_>,
+    items: &'a [Item],
+    shared_cols: usize,
+    per_row_cols: usize,
+    push_shared: PushShared,
+    push_row: PushRow,
+) -> rusqlite::Result<i64>
+where
+    PushShared: Fn(&mut Vec<&'a dyn ToSql>),
+    PushRow: Fn(&mut Vec<&'a dyn ToSql>, &'a Item),
+{
+    if items.is_empty() {
+        return Ok(0);
+    }
+    let mut inserted = 0i64;
+    let large_chunk = tiered.large_chunk;
+    let max_batch = items.len().min(large_chunk);
+    let mut params: Vec<&'a dyn ToSql> = Vec::with_capacity(shared_cols + max_batch * per_row_cols);
 
-    for symbol in &file.symbols {
-        let parent = parent_lookup
-            .and_then(|lookup| valid_symbol_id(lookup, symbol.parent_symbol_id.as_deref()));
-        chunk_rows.push(symbol);
-        chunk_parents.push(parent);
-        if chunk_rows.len() == chunk_size {
-            flush_symbol_chunk(multi, file, &chunk_rows, &chunk_parents)?;
-            chunk_rows.clear();
-            chunk_parents.clear();
+    let mut rest = items;
+    while rest.len() >= large_chunk {
+        let (chunk, next) = rest.split_at(large_chunk);
+        params.clear();
+        push_shared(&mut params);
+        for item in chunk {
+            push_row(&mut params, item);
+        }
+        inserted += tiered
+            .large
+            .execute(params_from_iter(params.iter().copied()))? as i64;
+        rest = next;
+    }
+
+    if let Some((small_stmt, small_chunk)) = tiered.small.as_mut() {
+        let small_chunk = *small_chunk;
+        while rest.len() >= small_chunk {
+            let (chunk, next) = rest.split_at(small_chunk);
+            params.clear();
+            push_shared(&mut params);
+            for item in chunk {
+                push_row(&mut params, item);
+            }
+            inserted += small_stmt.execute(params_from_iter(params.iter().copied()))? as i64;
+            rest = next;
         }
     }
 
-    for (symbol, parent) in chunk_rows.into_iter().zip(chunk_parents) {
-        single.execute(params![
-            symbol.symbol_id,
-            file.file_id,
-            file.path,
-            file.language,
-            symbol.name,
-            symbol.kind,
-            symbol.signature,
-            symbol.doc_comment,
-            symbol.visibility,
-            parent,
-            symbol.start_line,
-            symbol.start_column,
-            symbol.end_line,
-            symbol.end_column,
-            symbol.start_byte,
-            symbol.end_byte,
-            symbol.body_start_line,
-            symbol.body_start_column,
-            symbol.body_end_line,
-            symbol.body_end_column,
-            symbol.body_start_byte,
-            symbol.body_end_byte,
-            symbol.body_hash,
-            symbol.semantic_group,
-            symbol.confidence,
-            symbol.content_type,
-            symbol.is_test,
-            symbol.test_container,
-            symbol.test_lifecycle,
-            symbol.metadata_json,
-        ])?;
+    for item in rest {
+        params.clear();
+        push_shared(&mut params);
+        push_row(&mut params, item);
+        inserted += tiered
+            .single
+            .execute(params_from_iter(params.iter().copied()))? as i64;
     }
 
+    Ok(inserted)
+}
+
+fn push_file_lang<'a>(params: &mut Vec<&'a dyn ToSql>, file: &'a ArtifactFile) {
+    params.push(&file.file_id);
+    params.push(&file.path);
+    params.push(&file.language);
+}
+
+fn push_file_path<'a>(params: &mut Vec<&'a dyn ToSql>, file: &'a ArtifactFile) {
+    params.push(&file.file_id);
+    params.push(&file.path);
+}
+
+fn insert_symbol_rows(
+    tiered: &mut TieredStmt<'_>,
+    file: &ArtifactFile,
+    parent_lookup: Option<&SymbolLookup<'_>>,
+) -> rusqlite::Result<i64> {
+    if file.symbols.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<(&ArtifactSymbol, Option<&str>)> = file
+        .symbols
+        .iter()
+        .map(|symbol| {
+            let parent = parent_lookup
+                .and_then(|lookup| valid_symbol_id(lookup, symbol.parent_symbol_id.as_deref()));
+            (symbol, parent)
+        })
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        3,
+        27,
+        |params| push_file_lang(params, file),
+        |params, (symbol, parent)| {
+            params.push(&symbol.symbol_id);
+            params.push(&symbol.name);
+            params.push(&symbol.kind);
+            params.push(&symbol.signature);
+            params.push(&symbol.doc_comment);
+            params.push(&symbol.visibility);
+            params.push(parent);
+            params.push(&symbol.start_line);
+            params.push(&symbol.start_column);
+            params.push(&symbol.end_line);
+            params.push(&symbol.end_column);
+            params.push(&symbol.start_byte);
+            params.push(&symbol.end_byte);
+            params.push(&symbol.body_start_line);
+            params.push(&symbol.body_start_column);
+            params.push(&symbol.body_end_line);
+            params.push(&symbol.body_end_column);
+            params.push(&symbol.body_start_byte);
+            params.push(&symbol.body_end_byte);
+            params.push(&symbol.body_hash);
+            params.push(&symbol.semantic_group);
+            params.push(&symbol.confidence);
+            params.push(&symbol.content_type);
+            params.push(&symbol.is_test);
+            params.push(&symbol.test_container);
+            params.push(&symbol.test_lifecycle);
+            params.push(&symbol.metadata_json);
+        },
+    )?;
     Ok(file.symbols.len() as i64)
 }
 
@@ -721,57 +688,33 @@ fn update_symbol_parent_rows<'a>(
 }
 
 fn insert_symbol_annotations(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
+    tiered: &mut TieredStmt<'_>,
     file: &ArtifactFile,
     symbol_lookup: &SymbolLookup<'_>,
 ) -> rusqlite::Result<i64> {
-    let mut inserted = 0i64;
-    let mut chunk_rows: Vec<&ArtifactSymbolAnnotation> =
-        Vec::with_capacity(chunk_size.min(SYMBOL_ANNOTATION_MAX_CHUNK));
-    for annotation in &file.symbol_annotations {
-        if !symbol_lookup.contains(&annotation.symbol_id) {
-            continue;
-        }
-        chunk_rows.push(annotation);
-        if chunk_rows.len() == chunk_size {
-            let mut params: Vec<&dyn ToSql> = Vec::with_capacity(chunk_rows.len() * 7);
-            for a in &chunk_rows {
-                params.push(&a.annotation_id);
-                params.push(&a.symbol_id);
-                params.push(&a.annotation);
-                params.push(&a.annotation_key);
-                params.push(&a.raw_text);
-                params.push(&a.carrier);
-                params.push(&a.metadata_json);
-            }
-            multi.execute(params_from_iter(params))?;
-            inserted += chunk_rows.len() as i64;
-            chunk_rows.clear();
-        }
+    if file.symbol_annotations.is_empty() {
+        return Ok(0);
     }
-    for annotation in chunk_rows {
-        single.execute(params![
-            annotation.annotation_id,
-            annotation.symbol_id,
-            annotation.annotation,
-            annotation.annotation_key,
-            annotation.raw_text,
-            annotation.carrier,
-            annotation.metadata_json,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
-}
-
-fn symbol_annotations_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO symbol_annotations
-         (annotation_id, symbol_id, annotation, annotation_key, raw_text, carrier, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?)",
-        rows,
+    let rows: Vec<&ArtifactSymbolAnnotation> = file
+        .symbol_annotations
+        .iter()
+        .filter(|a| symbol_lookup.contains(&a.symbol_id))
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        0,
+        7,
+        |_| {},
+        |params, a| {
+            params.push(&a.annotation_id);
+            params.push(&a.symbol_id);
+            params.push(&a.annotation);
+            params.push(&a.annotation_key);
+            params.push(&a.raw_text);
+            params.push(&a.carrier);
+            params.push(&a.metadata_json);
+        },
     )
 }
 
@@ -900,34 +843,15 @@ struct ReferenceSiteRow<'a> {
     payload: SitePayload<'a>,
 }
 
-fn push_reference_site<'a>(
-    chunk: &mut Vec<ReferenceSiteRow<'a>>,
-    inserted: &mut i64,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &'a ArtifactFile,
-    row: ReferenceSiteRow<'a>,
-) -> rusqlite::Result<()> {
-    chunk.push(row);
-    if chunk.len() == chunk_size {
-        *inserted += flush_reference_site_chunk(multi, file, chunk)?;
-        chunk.clear();
-    }
-    Ok(())
-}
-
 /// `shared_sites`, when given, limits the identifier sites to those a
 /// relationship or a pending relationship also writes.
 fn insert_reference_sites(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
+    tiered: &mut TieredStmt<'_>,
     file: &ArtifactFile,
     symbol_lookup: &SymbolLookup<'_>,
     conflicts: &mut ReferenceSiteConflicts,
     shared_sites: Option<&FastHashSet<&str>>,
 ) -> rusqlite::Result<i64> {
-    let mut inserted = 0i64;
     let estimated_sites =
         file.identifiers.len() + file.relationships.len() + file.pending_relationships.len();
     if estimated_sites == 0 {
@@ -935,8 +859,7 @@ fn insert_reference_sites(
     }
     let mut seen: FastHashMap<&str, SitePayload<'_>> =
         FastHashMap::with_capacity_and_hasher(estimated_sites, FastBuildHasher::default());
-    let mut chunk: Vec<ReferenceSiteRow<'_>> =
-        Vec::with_capacity(chunk_size.min(REFERENCE_SITE_MAX_CHUNK));
+    let mut rows: Vec<ReferenceSiteRow<'_>> = Vec::with_capacity(estimated_sites);
 
     for identifier in &file.identifiers {
         if shared_sites
@@ -967,20 +890,12 @@ fn insert_reference_sites(
             provenance: identifier.site_provenance.as_str(),
         };
         let site_id = identifier.reference_site_id.as_str();
-        if !claim_reference_site(&mut seen, conflicts, file, site_id, payload) {
-            continue;
-        }
-        push_reference_site(
-            &mut chunk,
-            &mut inserted,
-            multi,
-            chunk_size,
-            file,
-            ReferenceSiteRow {
+        if claim_reference_site(&mut seen, conflicts, file, site_id, payload) {
+            rows.push(ReferenceSiteRow {
                 reference_site_id: site_id,
                 payload,
-            },
-        )?;
+            });
+        }
     }
 
     for relationship in &file.relationships {
@@ -1010,20 +925,12 @@ fn insert_reference_sites(
             provenance: relationship.site_provenance.as_str(),
         };
         let site_id = relationship.reference_site_id.as_str();
-        if !claim_reference_site(&mut seen, conflicts, file, site_id, payload) {
-            continue;
-        }
-        push_reference_site(
-            &mut chunk,
-            &mut inserted,
-            multi,
-            chunk_size,
-            file,
-            ReferenceSiteRow {
+        if claim_reference_site(&mut seen, conflicts, file, site_id, payload) {
+            rows.push(ReferenceSiteRow {
                 reference_site_id: site_id,
                 payload,
-            },
-        )?;
+            });
+        }
     }
 
     for pending in &file.pending_relationships {
@@ -1054,654 +961,152 @@ fn insert_reference_sites(
             provenance: pending.site_provenance.as_str(),
         };
         let site_id = pending.reference_site_id.as_str();
-        if !claim_reference_site(&mut seen, conflicts, file, site_id, payload) {
-            continue;
-        }
-        push_reference_site(
-            &mut chunk,
-            &mut inserted,
-            multi,
-            chunk_size,
-            file,
-            ReferenceSiteRow {
+        if claim_reference_site(&mut seen, conflicts, file, site_id, payload) {
+            rows.push(ReferenceSiteRow {
                 reference_site_id: site_id,
                 payload,
-            },
-        )?;
-    }
-
-    for row in chunk {
-        inserted += single.execute(params![
-            row.reference_site_id,
-            file.file_id,
-            file.path,
-            file.language,
-            row.payload.containing_symbol_id,
-            row.payload.start_line,
-            row.payload.start_column,
-            row.payload.end_line,
-            row.payload.end_column,
-            row.payload.start_byte,
-            row.payload.end_byte,
-            row.payload.is_exact,
-            row.payload.provenance,
-        ])? as i64;
-    }
-
-    Ok(inserted)
-}
-
-fn insert_identifiers(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    symbol_lookup: &SymbolLookup<'_>,
-    shared_sites: Option<&FastHashSet<&str>>,
-) -> rusqlite::Result<i64> {
-    // Every symbol row of this file exists before its child rows are written, so the FK binds
-    // inline; the second UPDATE pass older revisions ran cost one extra statement per identifier
-    // plus double index maintenance on idx_identifiers_containing.
-    let mut chunk_rows: Vec<&ArtifactIdentifier> =
-        Vec::with_capacity(chunk_size.min(IDENTIFIER_MAX_CHUNK));
-    let mut chunk_sites: Vec<Option<&str>> =
-        Vec::with_capacity(chunk_size.min(IDENTIFIER_MAX_CHUNK));
-    let mut chunk_valid: Vec<Option<&str>> =
-        Vec::with_capacity(chunk_size.min(IDENTIFIER_MAX_CHUNK));
-
-    for identifier in &file.identifiers {
-        let containing = valid_symbol_id(symbol_lookup, identifier.containing_symbol_id.as_deref());
-        let site = identifier.reference_site_id.as_str();
-        let site = shared_sites
-            .is_none_or(|shared| shared.contains(site))
-            .then_some(site);
-        chunk_rows.push(identifier);
-        chunk_sites.push(site);
-        chunk_valid.push(containing);
-        if chunk_rows.len() == chunk_size {
-            flush_identifier_chunk(multi, file, &chunk_rows, &chunk_sites, &chunk_valid)?;
-            chunk_rows.clear();
-            chunk_sites.clear();
-            chunk_valid.clear();
+            });
         }
     }
 
-    for ((identifier, site), containing) in chunk_rows.into_iter().zip(chunk_sites).zip(chunk_valid)
-    {
-        single.execute(params![
-            identifier.identifier_id,
-            site,
-            file.file_id,
-            file.path,
-            file.language,
-            identifier.name,
-            identifier.kind,
-            containing,
-            identifier.start_line,
-            identifier.start_column,
-            identifier.end_line,
-            identifier.end_column,
-            identifier.start_byte,
-            identifier.end_byte,
-            identifier.confidence,
-            identifier.code_context,
-            identifier.metadata_json,
-        ])?;
-    }
-
-    Ok(file.identifiers.len() as i64)
-}
-
-fn insert_relationships(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> rusqlite::Result<i64> {
-    let mut inserted = 0i64;
-    let mut chunk_rows: Vec<&ArtifactRelationship> =
-        Vec::with_capacity(chunk_size.min(RELATIONSHIP_MAX_CHUNK));
-    for relationship in &file.relationships {
-        if !relationship_is_insertable(relationship, symbol_lookup) {
-            continue;
-        }
-        chunk_rows.push(relationship);
-        if chunk_rows.len() == chunk_size {
-            let mut params: Vec<&dyn ToSql> = Vec::with_capacity(chunk_rows.len() * 15);
-            for r in &chunk_rows {
-                params.push(&r.relationship_id);
-                params.push(&r.reference_site_id);
-                params.push(&r.from_symbol_id);
-                params.push(&r.to_symbol_id);
-                params.push(&file.file_id);
-                params.push(&file.path);
-                params.push(&r.kind);
-                params.push(&r.start_line);
-                params.push(&r.start_column);
-                params.push(&r.end_line);
-                params.push(&r.end_column);
-                params.push(&r.start_byte);
-                params.push(&r.end_byte);
-                params.push(&r.confidence);
-                params.push(&r.metadata_json);
-            }
-            multi.execute(params_from_iter(params))?;
-            inserted += chunk_rows.len() as i64;
-            chunk_rows.clear();
-        }
-    }
-    for relationship in chunk_rows {
-        single.execute(params![
-            relationship.relationship_id,
-            relationship.reference_site_id,
-            relationship.from_symbol_id,
-            relationship.to_symbol_id,
-            file.file_id,
-            file.path,
-            relationship.kind,
-            relationship.start_line,
-            relationship.start_column,
-            relationship.end_line,
-            relationship.end_column,
-            relationship.start_byte,
-            relationship.end_byte,
-            relationship.confidence,
-            relationship.metadata_json,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
-}
-
-fn relationships_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO relationships
-         (relationship_id, reference_site_id, from_symbol_id, to_symbol_id, file_id, path,
-          kind, start_line, start_column, end_line, end_column, start_byte, end_byte,
-          confidence, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn insert_pending_relationships(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> rusqlite::Result<i64> {
-    let mut inserted = 0i64;
-    let mut chunk_rows: Vec<&ArtifactPendingRelationship> =
-        Vec::with_capacity(chunk_size.min(PENDING_RELATIONSHIP_MAX_CHUNK));
-    let mut chunk_valid: Vec<Option<&str>> =
-        Vec::with_capacity(chunk_size.min(PENDING_RELATIONSHIP_MAX_CHUNK));
-
-    for pending in &file.pending_relationships {
-        if !pending_relationship_is_insertable(pending, symbol_lookup) {
-            continue;
-        }
-        let caller_scope =
-            valid_symbol_id(symbol_lookup, pending.caller_scope_symbol_id.as_deref());
-        chunk_rows.push(pending);
-        chunk_valid.push(caller_scope);
-        if chunk_rows.len() == chunk_size {
-            flush_pending_relationship_chunk(multi, file, &chunk_rows, &chunk_valid)?;
-            inserted += chunk_size as i64;
-            chunk_rows.clear();
-            chunk_valid.clear();
-        }
-    }
-
-    for (pending, caller_scope) in chunk_rows.into_iter().zip(chunk_valid) {
-        single.execute(params![
-            pending.pending_relationship_id,
-            pending.reference_site_id,
-            pending.from_symbol_id,
-            caller_scope,
-            file.file_id,
-            file.path,
-            pending.kind,
-            pending.target_display_name,
-            pending.target_terminal_name,
-            pending.target_receiver,
-            pending.target_namespace_json,
-            pending.target_import_context,
-            pending.start_line,
-            pending.start_column,
-            pending.end_line,
-            pending.end_column,
-            pending.start_byte,
-            pending.end_byte,
-            pending.confidence,
-            pending.metadata_json,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
-}
-
-fn relationship_is_insertable(
-    relationship: &ArtifactRelationship,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> bool {
-    symbol_lookup.contains(&relationship.from_symbol_id)
-        && symbol_lookup.contains(&relationship.to_symbol_id)
-}
-
-fn pending_relationship_is_insertable(
-    pending: &ArtifactPendingRelationship,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> bool {
-    symbol_lookup.contains(&pending.from_symbol_id)
-}
-
-fn insert_type_facts(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> rusqlite::Result<i64> {
-    let mut inserted = 0i64;
-    let mut chunk_rows: Vec<&ArtifactTypeFact> =
-        Vec::with_capacity(chunk_size.min(TYPE_FACT_MAX_CHUNK));
-    let mut chunk_inferred: Vec<i64> = Vec::with_capacity(chunk_size.min(TYPE_FACT_MAX_CHUNK));
-    for fact in &file.type_facts {
-        if !symbol_lookup.contains(&fact.symbol_id) {
-            continue;
-        }
-        chunk_rows.push(fact);
-        chunk_inferred.push(fact.is_inferred as i64);
-        if chunk_rows.len() == chunk_size {
-            let mut params: Vec<&dyn ToSql> = Vec::with_capacity(chunk_rows.len() * 8);
-            for (f, inf) in chunk_rows.iter().zip(&chunk_inferred) {
-                params.push(&f.type_fact_id);
-                params.push(&f.symbol_id);
-                params.push(&file.language);
-                params.push(&f.resolved_type);
-                params.push(&f.generic_params_json);
-                params.push(&f.constraints_json);
-                params.push(inf);
-                params.push(&f.metadata_json);
-            }
-            multi.execute(params_from_iter(params))?;
-            inserted += chunk_rows.len() as i64;
-            chunk_rows.clear();
-            chunk_inferred.clear();
-        }
-    }
-    for (fact, inferred) in chunk_rows.into_iter().zip(chunk_inferred) {
-        single.execute(params![
-            fact.type_fact_id,
-            fact.symbol_id,
-            file.language,
-            fact.resolved_type,
-            fact.generic_params_json,
-            fact.constraints_json,
-            inferred,
-            fact.metadata_json,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
-}
-
-fn type_facts_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO type_facts
-         (type_fact_id, symbol_id, language, resolved_type, generic_params_json,
-          constraints_json, is_inferred, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn insert_type_argument_usages(
-    stmt: &mut CachedStatement<'_>,
-    file: &ArtifactFile,
-    identifier_lookup: &IdentifierLookup,
-) -> rusqlite::Result<i64> {
-    let mut inserted = 0;
-    for usage in &file.type_argument_usages {
-        if !identifier_lookup.contains(&usage.identifier_id) {
-            continue;
-        }
-        stmt.execute(params![
-            usage.usage_id,
-            usage.identifier_id,
-            file.file_id,
-            file.path,
-            file.language,
-            usage.metadata_json,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
-}
-
-fn insert_type_arguments(
-    stmt: &mut CachedStatement<'_>,
-    arguments: &[ArtifactTypeArgument],
-    usage_lookup: &TypeArgumentUsageLookup,
-) -> rusqlite::Result<i64> {
-    let mut inserted = 0;
-    for argument in arguments {
-        if !usage_lookup.contains(&argument.usage_id) {
-            continue;
-        }
-        stmt.execute(params![
-            argument.type_argument_id,
-            argument.usage_id,
-            argument.parent_type_argument_id,
-            argument.ordinal,
-            argument.type_name,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
-}
-
-fn insert_literals(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> rusqlite::Result<i64> {
-    let mut chunk_rows: Vec<&ArtifactLiteral> =
-        Vec::with_capacity(chunk_size.min(LITERAL_MAX_CHUNK));
-    let mut chunk_valid: Vec<Option<&str>> = Vec::with_capacity(chunk_size.min(LITERAL_MAX_CHUNK));
-
-    for literal in &file.literals {
-        let valid_id = valid_symbol_id(symbol_lookup, literal.containing_symbol_id.as_deref());
-        chunk_rows.push(literal);
-        chunk_valid.push(valid_id);
-        if chunk_rows.len() == chunk_size {
-            flush_literal_chunk(multi, file, &chunk_rows, &chunk_valid)?;
-            chunk_rows.clear();
-            chunk_valid.clear();
-        }
-    }
-
-    for (literal, valid_id) in chunk_rows.into_iter().zip(chunk_valid) {
-        single.execute(params![
-            literal.literal_id,
-            file.file_id,
-            file.path,
-            file.language,
-            literal.literal_text,
-            literal.kind,
-            literal.carrier,
-            literal.arg_position,
-            valid_id,
-            literal.start_line,
-            literal.start_column,
-            literal.end_line,
-            literal.end_column,
-            literal.start_byte,
-            literal.end_byte,
-            literal.confidence,
-            literal.metadata_json,
-        ])?;
-    }
-    Ok(file.literals.len() as i64)
-}
-
-fn insert_source_regions(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> rusqlite::Result<i64> {
-    let mut inserted = 0i64;
-    let mut chunk_rows: Vec<&ArtifactSourceRegion> = Vec::with_capacity(256);
-    let mut chunk_valid: Vec<Option<&str>> = Vec::with_capacity(256);
-
-    for region in &file.source_regions {
-        let valid_id = valid_symbol_id(symbol_lookup, region.containing_symbol_id.as_deref());
-        chunk_rows.push(region);
-        chunk_valid.push(valid_id);
-        if chunk_rows.len() == chunk_size {
-            flush_source_region_chunk(multi, file, &chunk_rows, &chunk_valid)?;
-            inserted += chunk_size as i64;
-            chunk_rows.clear();
-            chunk_valid.clear();
-        }
-    }
-
-    for (region, valid_id) in chunk_rows.into_iter().zip(chunk_valid) {
-        single.execute(params![
-            region.source_region_id,
-            file.file_id,
-            file.path,
-            file.language,
-            region.kind,
-            valid_id,
-            region.start_line,
-            region.start_column,
-            region.end_line,
-            region.end_column,
-            region.start_byte,
-            region.end_byte,
-            region.metadata_json,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
-}
-
-fn insert_structural_facts(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> rusqlite::Result<i64> {
-    let mut inserted = 0i64;
-    let mut seen_ids: HashSet<&str> = HashSet::new();
-    // Buffer capacity is bounded independently of the flush threshold so a
-    // large runtime chunk size does not trigger a huge per-file allocation.
-    let mut chunk_facts: Vec<&ArtifactStructuralFact> = Vec::with_capacity(256);
-    let mut chunk_valid_ids: Vec<Option<&str>> = Vec::with_capacity(256);
-
-    for fact in &file.structural_facts {
-        if !seen_ids.insert(fact.structural_fact_id.as_str()) {
-            continue;
-        }
-        let valid_id = valid_symbol_id(symbol_lookup, fact.containing_symbol_id.as_deref());
-        chunk_facts.push(fact);
-        chunk_valid_ids.push(valid_id);
-        if chunk_facts.len() == chunk_size {
-            flush_structural_fact_chunk(multi, file, &chunk_facts, &chunk_valid_ids)?;
-            inserted += chunk_size as i64;
-            chunk_facts.clear();
-            chunk_valid_ids.clear();
-        }
-    }
-
-    // Tail smaller than a full chunk: reuse the cached single-row statement so
-    // no variable-length SQL is compiled. Small files never hit the multi-row
-    // path, so they pay no overhead.
-    for (fact, valid_id) in chunk_facts.into_iter().zip(chunk_valid_ids) {
-        single.execute(params![
-            fact.structural_fact_id,
-            file.file_id,
-            file.path,
-            file.language,
-            fact.pattern_id,
-            fact.capture_name,
-            fact.node_kind,
-            valid_id,
-            fact.start_line,
-            fact.start_column,
-            fact.end_line,
-            fact.end_column,
-            fact.start_byte,
-            fact.end_byte,
-            fact.confidence,
-            fact.metadata_json,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
-}
-
-/// Generic full-chunk flush: builds one `Vec<&dyn ToSql>` of
-/// `chunk.len() * columns_per_row` references (no per-row boxing or per-row
-/// allocation) and executes the cached multi-row statement once. `push_params`
-/// references the row's fields and the pre-computed `valid_id` (stored in the
-/// caller's buffer, which outlives this call), so the `&dyn ToSql` pointers
-/// stay valid for the execute.
-///
-/// A single lifetime `'a` unifies the row, file, and `valid_id` references so
-/// they can coexist in one invariant `Vec<&'a dyn ToSql>`. Indexing (rather
-/// than `.iter()`) keeps the borrows at `'a` instead of the loop's local
-/// lifetime.
-fn flush_chunk<'a, R, F>(
-    multi: &mut CachedStatement<'_>,
-    file: &'a ArtifactFile,
-    chunk_rows: &[&'a R],
-    chunk_valid: &'a [Option<&'a str>],
-    columns_per_row: usize,
-    push_params: F,
-) -> rusqlite::Result<()>
-where
-    F: Fn(&mut Vec<&'a dyn ToSql>, &'a R, &'a ArtifactFile, &'a Option<&'a str>),
-{
-    debug_assert_eq!(chunk_rows.len(), chunk_valid.len());
-    let mut params: Vec<&'a dyn ToSql> = Vec::with_capacity(chunk_rows.len() * columns_per_row);
-    for index in 0..chunk_rows.len() {
-        push_params(&mut params, chunk_rows[index], file, &chunk_valid[index]);
-    }
-    multi.execute(params_from_iter(params))?;
-    Ok(())
-}
-
-fn flush_symbol_chunk(
-    multi: &mut CachedStatement<'_>,
-    file: &ArtifactFile,
-    chunk_rows: &[&ArtifactSymbol],
-    chunk_parents: &[Option<&str>],
-) -> rusqlite::Result<()> {
-    flush_chunk(
-        multi,
-        file,
-        chunk_rows,
-        chunk_parents,
-        30,
-        |params, symbol, file, parent| {
-            params.push(&symbol.symbol_id);
-            params.push(&file.file_id);
-            params.push(&file.path);
-            params.push(&file.language);
-            params.push(&symbol.name);
-            params.push(&symbol.kind);
-            params.push(&symbol.signature);
-            params.push(&symbol.doc_comment);
-            params.push(&symbol.visibility);
-            params.push(parent);
-            params.push(&symbol.start_line);
-            params.push(&symbol.start_column);
-            params.push(&symbol.end_line);
-            params.push(&symbol.end_column);
-            params.push(&symbol.start_byte);
-            params.push(&symbol.end_byte);
-            params.push(&symbol.body_start_line);
-            params.push(&symbol.body_start_column);
-            params.push(&symbol.body_end_line);
-            params.push(&symbol.body_end_column);
-            params.push(&symbol.body_start_byte);
-            params.push(&symbol.body_end_byte);
-            params.push(&symbol.body_hash);
-            params.push(&symbol.semantic_group);
-            params.push(&symbol.confidence);
-            params.push(&symbol.content_type);
-            params.push(&symbol.is_test);
-            params.push(&symbol.test_container);
-            params.push(&symbol.test_lifecycle);
-            params.push(&symbol.metadata_json);
+    execute_tiered(
+        tiered,
+        &rows,
+        3,
+        10,
+        |params| push_file_lang(params, file),
+        |params, row| {
+            params.push(&row.reference_site_id);
+            params.push(&row.payload.containing_symbol_id);
+            params.push(&row.payload.start_line);
+            params.push(&row.payload.start_column);
+            params.push(&row.payload.end_line);
+            params.push(&row.payload.end_column);
+            params.push(&row.payload.start_byte);
+            params.push(&row.payload.end_byte);
+            params.push(&row.payload.is_exact);
+            params.push(&row.payload.provenance);
         },
     )
 }
 
-fn flush_reference_site_chunk<'a>(
-    multi: &mut CachedStatement<'_>,
-    file: &'a ArtifactFile,
-    chunk: &'a [ReferenceSiteRow<'a>],
-) -> rusqlite::Result<i64> {
-    let mut params: Vec<&'a dyn ToSql> = Vec::with_capacity(chunk.len() * 13);
-    for row in chunk {
-        params.push(&row.reference_site_id);
-        params.push(&file.file_id);
-        params.push(&file.path);
-        params.push(&file.language);
-        params.push(&row.payload.containing_symbol_id);
-        params.push(&row.payload.start_line);
-        params.push(&row.payload.start_column);
-        params.push(&row.payload.end_line);
-        params.push(&row.payload.end_column);
-        params.push(&row.payload.start_byte);
-        params.push(&row.payload.end_byte);
-        params.push(&row.payload.is_exact);
-        params.push(&row.payload.provenance);
-    }
-    Ok(multi.execute(params_from_iter(params))? as i64)
-}
-
-fn flush_identifier_chunk<'a>(
-    multi: &mut CachedStatement<'_>,
-    file: &'a ArtifactFile,
-    chunk_rows: &[&'a ArtifactIdentifier],
-    chunk_sites: &'a [Option<&'a str>],
-    chunk_valid: &'a [Option<&'a str>],
-) -> rusqlite::Result<()> {
-    let mut params: Vec<&'a dyn ToSql> = Vec::with_capacity(chunk_rows.len() * 17);
-    for index in 0..chunk_rows.len() {
-        let identifier = chunk_rows[index];
-        params.push(&identifier.identifier_id);
-        params.push(&chunk_sites[index]);
-        params.push(&file.file_id);
-        params.push(&file.path);
-        params.push(&file.language);
-        params.push(&identifier.name);
-        params.push(&identifier.kind);
-        params.push(&chunk_valid[index]);
-        params.push(&identifier.start_line);
-        params.push(&identifier.start_column);
-        params.push(&identifier.end_line);
-        params.push(&identifier.end_column);
-        params.push(&identifier.start_byte);
-        params.push(&identifier.end_byte);
-        params.push(&identifier.confidence);
-        params.push(&identifier.code_context);
-        params.push(&identifier.metadata_json);
-    }
-    multi.execute(params_from_iter(params))?;
-    Ok(())
-}
-
-fn flush_pending_relationship_chunk(
-    multi: &mut CachedStatement<'_>,
+fn insert_identifiers(
+    tiered: &mut TieredStmt<'_>,
     file: &ArtifactFile,
-    chunk_rows: &[&ArtifactPendingRelationship],
-    chunk_valid: &[Option<&str>],
-) -> rusqlite::Result<()> {
-    flush_chunk(
-        multi,
-        file,
-        chunk_rows,
-        chunk_valid,
-        20,
-        |params, pending, file, caller_scope| {
+    symbol_lookup: &SymbolLookup<'_>,
+    shared_sites: Option<&FastHashSet<&str>>,
+) -> rusqlite::Result<i64> {
+    if file.identifiers.is_empty() {
+        return Ok(0);
+    }
+    // Every symbol row of this file exists before its child rows are written, so the FK binds
+    // inline; the second UPDATE pass older revisions ran cost one extra statement per identifier
+    // plus double index maintenance on idx_identifiers_containing.
+    let rows: Vec<(&ArtifactIdentifier, Option<&str>, Option<&str>)> = file
+        .identifiers
+        .iter()
+        .map(|identifier| {
+            let containing =
+                valid_symbol_id(symbol_lookup, identifier.containing_symbol_id.as_deref());
+            let site = identifier.reference_site_id.as_str();
+            let site = shared_sites
+                .is_none_or(|shared| shared.contains(site))
+                .then_some(site);
+            (identifier, site, containing)
+        })
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        3,
+        14,
+        |params| push_file_lang(params, file),
+        |params, (identifier, site, containing)| {
+            params.push(&identifier.identifier_id);
+            params.push(site);
+            params.push(&identifier.name);
+            params.push(&identifier.kind);
+            params.push(containing);
+            params.push(&identifier.start_line);
+            params.push(&identifier.start_column);
+            params.push(&identifier.end_line);
+            params.push(&identifier.end_column);
+            params.push(&identifier.start_byte);
+            params.push(&identifier.end_byte);
+            params.push(&identifier.confidence);
+            params.push(&identifier.code_context);
+            params.push(&identifier.metadata_json);
+        },
+    )?;
+    Ok(file.identifiers.len() as i64)
+}
+
+fn insert_relationships(
+    tiered: &mut TieredStmt<'_>,
+    file: &ArtifactFile,
+    symbol_lookup: &SymbolLookup<'_>,
+) -> rusqlite::Result<i64> {
+    if file.relationships.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<&ArtifactRelationship> = file
+        .relationships
+        .iter()
+        .filter(|r| relationship_is_insertable(r, symbol_lookup))
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        2,
+        13,
+        |params| push_file_path(params, file),
+        |params, r| {
+            params.push(&r.relationship_id);
+            params.push(&r.reference_site_id);
+            params.push(&r.from_symbol_id);
+            params.push(&r.to_symbol_id);
+            params.push(&r.kind);
+            params.push(&r.start_line);
+            params.push(&r.start_column);
+            params.push(&r.end_line);
+            params.push(&r.end_column);
+            params.push(&r.start_byte);
+            params.push(&r.end_byte);
+            params.push(&r.confidence);
+            params.push(&r.metadata_json);
+        },
+    )
+}
+
+fn insert_pending_relationships(
+    tiered: &mut TieredStmt<'_>,
+    file: &ArtifactFile,
+    symbol_lookup: &SymbolLookup<'_>,
+) -> rusqlite::Result<i64> {
+    if file.pending_relationships.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<(&ArtifactPendingRelationship, Option<&str>)> = file
+        .pending_relationships
+        .iter()
+        .filter(|pending| pending_relationship_is_insertable(pending, symbol_lookup))
+        .map(|pending| {
+            let caller_scope =
+                valid_symbol_id(symbol_lookup, pending.caller_scope_symbol_id.as_deref());
+            (pending, caller_scope)
+        })
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        2,
+        18,
+        |params| push_file_path(params, file),
+        |params, (pending, caller_scope)| {
             params.push(&pending.pending_relationship_id);
             params.push(&pending.reference_site_id);
             params.push(&pending.from_symbol_id);
             params.push(caller_scope);
-            params.push(&file.file_id);
-            params.push(&file.path);
             params.push(&pending.kind);
             params.push(&pending.target_display_name);
             params.push(&pending.target_terminal_name);
@@ -1720,23 +1125,132 @@ fn flush_pending_relationship_chunk(
     )
 }
 
-fn flush_literal_chunk(
-    multi: &mut CachedStatement<'_>,
+fn relationship_is_insertable(
+    relationship: &ArtifactRelationship,
+    symbol_lookup: &SymbolLookup<'_>,
+) -> bool {
+    symbol_lookup.contains(&relationship.from_symbol_id)
+        && symbol_lookup.contains(&relationship.to_symbol_id)
+}
+
+fn pending_relationship_is_insertable(
+    pending: &ArtifactPendingRelationship,
+    symbol_lookup: &SymbolLookup<'_>,
+) -> bool {
+    symbol_lookup.contains(&pending.from_symbol_id)
+}
+
+fn insert_type_facts(
+    tiered: &mut TieredStmt<'_>,
     file: &ArtifactFile,
-    chunk_rows: &[&ArtifactLiteral],
-    chunk_valid: &[Option<&str>],
-) -> rusqlite::Result<()> {
-    flush_chunk(
-        multi,
-        file,
-        chunk_rows,
-        chunk_valid,
-        17,
-        |params, literal, file, valid_id| {
+    symbol_lookup: &SymbolLookup<'_>,
+) -> rusqlite::Result<i64> {
+    if file.type_facts.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<(&ArtifactTypeFact, i64)> = file
+        .type_facts
+        .iter()
+        .filter(|fact| symbol_lookup.contains(&fact.symbol_id))
+        .map(|fact| (fact, fact.is_inferred as i64))
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        1,
+        7,
+        |params| params.push(&file.language),
+        |params, (fact, inferred)| {
+            params.push(&fact.type_fact_id);
+            params.push(&fact.symbol_id);
+            params.push(&fact.resolved_type);
+            params.push(&fact.generic_params_json);
+            params.push(&fact.constraints_json);
+            params.push(inferred);
+            params.push(&fact.metadata_json);
+        },
+    )
+}
+
+fn insert_type_argument_usages(
+    tiered: &mut TieredStmt<'_>,
+    file: &ArtifactFile,
+    identifier_lookup: &IdentifierLookup,
+) -> rusqlite::Result<i64> {
+    if file.type_argument_usages.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<&ArtifactTypeArgumentUsage> = file
+        .type_argument_usages
+        .iter()
+        .filter(|usage| identifier_lookup.contains(&usage.identifier_id))
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        3,
+        3,
+        |params| push_file_lang(params, file),
+        |params, usage| {
+            params.push(&usage.usage_id);
+            params.push(&usage.identifier_id);
+            params.push(&usage.metadata_json);
+        },
+    )
+}
+
+fn insert_type_arguments(
+    tiered: &mut TieredStmt<'_>,
+    arguments: &[ArtifactTypeArgument],
+    usage_lookup: &TypeArgumentUsageLookup,
+) -> rusqlite::Result<i64> {
+    if arguments.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<&ArtifactTypeArgument> = arguments
+        .iter()
+        .filter(|argument| usage_lookup.contains(&argument.usage_id))
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        0,
+        5,
+        |_| {},
+        |params, argument| {
+            params.push(&argument.type_argument_id);
+            params.push(&argument.usage_id);
+            params.push(&argument.parent_type_argument_id);
+            params.push(&argument.ordinal);
+            params.push(&argument.type_name);
+        },
+    )
+}
+
+fn insert_literals(
+    tiered: &mut TieredStmt<'_>,
+    file: &ArtifactFile,
+    symbol_lookup: &SymbolLookup<'_>,
+) -> rusqlite::Result<i64> {
+    if file.literals.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<(&ArtifactLiteral, Option<&str>)> = file
+        .literals
+        .iter()
+        .map(|literal| {
+            let valid_id = valid_symbol_id(symbol_lookup, literal.containing_symbol_id.as_deref());
+            (literal, valid_id)
+        })
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        3,
+        14,
+        |params| push_file_lang(params, file),
+        |params, (literal, valid_id)| {
             params.push(&literal.literal_id);
-            params.push(&file.file_id);
-            params.push(&file.path);
-            params.push(&file.language);
             params.push(&literal.literal_text);
             params.push(&literal.kind);
             params.push(&literal.carrier);
@@ -1751,26 +1265,76 @@ fn flush_literal_chunk(
             params.push(&literal.confidence);
             params.push(&literal.metadata_json);
         },
+    )?;
+    Ok(file.literals.len() as i64)
+}
+
+fn insert_source_regions(
+    tiered: &mut TieredStmt<'_>,
+    file: &ArtifactFile,
+    symbol_lookup: &SymbolLookup<'_>,
+) -> rusqlite::Result<i64> {
+    if file.source_regions.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<(&ArtifactSourceRegion, Option<&str>)> = file
+        .source_regions
+        .iter()
+        .map(|region| {
+            let valid_id = valid_symbol_id(symbol_lookup, region.containing_symbol_id.as_deref());
+            (region, valid_id)
+        })
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        3,
+        10,
+        |params| push_file_lang(params, file),
+        |params, (region, valid_id)| {
+            params.push(&region.source_region_id);
+            params.push(&region.kind);
+            params.push(valid_id);
+            params.push(&region.start_line);
+            params.push(&region.start_column);
+            params.push(&region.end_line);
+            params.push(&region.end_column);
+            params.push(&region.start_byte);
+            params.push(&region.end_byte);
+            params.push(&region.metadata_json);
+        },
     )
 }
 
-fn flush_structural_fact_chunk(
-    multi: &mut CachedStatement<'_>,
+fn insert_structural_facts(
+    tiered: &mut TieredStmt<'_>,
     file: &ArtifactFile,
-    chunk_facts: &[&ArtifactStructuralFact],
-    chunk_valid_ids: &[Option<&str>],
-) -> rusqlite::Result<()> {
-    flush_chunk(
-        multi,
-        file,
-        chunk_facts,
-        chunk_valid_ids,
-        16,
-        |params, fact, file, valid_id| {
+    symbol_lookup: &SymbolLookup<'_>,
+) -> rusqlite::Result<i64> {
+    if file.structural_facts.is_empty() {
+        return Ok(0);
+    }
+    let mut seen_ids: FastHashSet<&str> = FastHashSet::with_capacity_and_hasher(
+        file.structural_facts.len(),
+        FastBuildHasher::default(),
+    );
+    let mut rows: Vec<(&ArtifactStructuralFact, Option<&str>)> =
+        Vec::with_capacity(file.structural_facts.len());
+    for fact in &file.structural_facts {
+        if !seen_ids.insert(fact.structural_fact_id.as_str()) {
+            continue;
+        }
+        let valid_id = valid_symbol_id(symbol_lookup, fact.containing_symbol_id.as_deref());
+        rows.push((fact, valid_id));
+    }
+    execute_tiered(
+        tiered,
+        &rows,
+        3,
+        13,
+        |params| push_file_lang(params, file),
+        |params, (fact, valid_id)| {
             params.push(&fact.structural_fact_id);
-            params.push(&file.file_id);
-            params.push(&file.path);
-            params.push(&file.language);
             params.push(&fact.pattern_id);
             params.push(&fact.capture_name);
             params.push(&fact.node_kind);
@@ -1787,53 +1351,30 @@ fn flush_structural_fact_chunk(
     )
 }
 
-fn flush_source_region_chunk(
-    multi: &mut CachedStatement<'_>,
+fn insert_complexity_metrics(
+    tiered: &mut TieredStmt<'_>,
     file: &ArtifactFile,
-    chunk_rows: &[&ArtifactSourceRegion],
-    chunk_valid: &[Option<&str>],
-) -> rusqlite::Result<()> {
-    flush_chunk(
-        multi,
-        file,
-        chunk_rows,
-        chunk_valid,
-        13,
-        |params, region, file, valid_id| {
-            params.push(&region.source_region_id);
-            params.push(&file.file_id);
-            params.push(&file.path);
-            params.push(&file.language);
-            params.push(&region.kind);
-            params.push(valid_id);
-            params.push(&region.start_line);
-            params.push(&region.start_column);
-            params.push(&region.end_line);
-            params.push(&region.end_column);
-            params.push(&region.start_byte);
-            params.push(&region.end_byte);
-            params.push(&region.metadata_json);
-        },
-    )
-}
-
-fn flush_complexity_metric_chunk(
-    multi: &mut CachedStatement<'_>,
-    file: &ArtifactFile,
-    chunk_rows: &[&ArtifactComplexityMetric],
-    chunk_valid: &[Option<&str>],
-) -> rusqlite::Result<()> {
-    flush_chunk(
-        multi,
-        file,
-        chunk_rows,
-        chunk_valid,
-        20,
-        |params, metric, file, valid_id| {
+    symbol_lookup: &SymbolLookup<'_>,
+) -> rusqlite::Result<i64> {
+    if file.complexity_metrics.is_empty() {
+        return Ok(0);
+    }
+    let rows: Vec<(&ArtifactComplexityMetric, Option<&str>)> = file
+        .complexity_metrics
+        .iter()
+        .map(|metric| {
+            let valid_id = valid_symbol_id(symbol_lookup, metric.symbol_id.as_deref());
+            (metric, valid_id)
+        })
+        .collect();
+    execute_tiered(
+        tiered,
+        &rows,
+        3,
+        17,
+        |params| push_file_lang(params, file),
+        |params, (metric, valid_id)| {
             params.push(&metric.complexity_metric_id);
-            params.push(&file.file_id);
-            params.push(&file.path);
-            params.push(&file.language);
             params.push(&metric.scope);
             params.push(valid_id);
             params.push(&metric.algorithm_id);
@@ -1854,181 +1395,61 @@ fn flush_complexity_metric_chunk(
     )
 }
 
-fn structural_fact_chunk_size(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
-    chunk_size_for_columns(tx, STRUCTURAL_FACT_MAX_CHUNK, 16)
-}
-
-fn source_region_chunk_size(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
-    chunk_size_for_columns(tx, SOURCE_REGION_MAX_CHUNK, 13)
-}
-
-fn complexity_metric_chunk_size(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
-    chunk_size_for_columns(tx, COMPLEXITY_METRIC_MAX_CHUNK, 20)
-}
-
-/// Rows per multi-row chunk for a table with `columns_per_row` columns, capped
-/// so a full chunk never exceeds the runtime host-parameter limit. `max(1)`
-/// keeps at least one row when the limit is pathologically low.
-fn chunk_size_for_columns(
+/// Rows per multi-row chunk for a table with `shared_cols` constant prefix
+/// parameters and `per_row_cols` varying parameters per row, clamped so the
+/// total host-parameter count never exceeds `SQLITE_LIMIT_VARIABLE_NUMBER`.
+fn chunk_size_for_shared_columns(
     tx: &Transaction<'_>,
     max_chunk: usize,
-    columns_per_row: usize,
+    shared_cols: usize,
+    per_row_cols: usize,
 ) -> rusqlite::Result<usize> {
-    let limit = tx
-        .limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER)?
-        .max(columns_per_row as i32) as usize;
-    Ok(max_chunk.min(limit / columns_per_row).max(1))
+    let min_vars = (shared_cols + per_row_cols) as i32;
+    let limit = tx.limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER)?.max(min_vars) as usize;
+    Ok(max_chunk
+        .min((limit.saturating_sub(shared_cols)) / per_row_cols)
+        .max(1))
 }
 
-fn symbols_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO symbols
-         (symbol_id, file_id, path, language, name, kind, signature, doc_comment,
-          visibility, parent_symbol_id, start_line, start_column, end_line, end_column,
-          start_byte, end_byte, body_start_line, body_start_column, body_end_line,
-          body_end_column, body_start_byte, body_end_byte, body_hash, semantic_group,
-          confidence, content_type, is_test, test_container, test_lifecycle, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn reference_sites_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT OR IGNORE INTO reference_sites
-         (reference_site_id, file_id, path, language, containing_symbol_id,
-          start_line, start_column, end_line, end_column, start_byte, end_byte,
-          is_exact, provenance)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn identifiers_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO identifiers
-         (identifier_id, reference_site_id, file_id, path, language, name, kind,
-          containing_symbol_id, start_line, start_column, end_line,
-          end_column, start_byte, end_byte, confidence, code_context, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn pending_relationships_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO pending_relationships
-         (pending_relationship_id, reference_site_id, from_symbol_id,
-          caller_scope_symbol_id, file_id, path, kind, target_display_name,
-          target_terminal_name, target_receiver,
-          target_namespace_json, target_import_context, start_line, start_column,
-          end_line, end_column, start_byte, end_byte, confidence, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn literals_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO literals
-         (literal_id, file_id, path, language, literal_text, kind, carrier, arg_position,
-          containing_symbol_id, start_line, start_column, end_line, end_column, start_byte,
-          end_byte, confidence, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn structural_facts_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO structural_facts
-         (structural_fact_id, file_id, path, language, pattern_id, capture_name,
-          node_kind, containing_symbol_id, start_line, start_column, end_line,
-          end_column, start_byte, end_byte, confidence, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn source_regions_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO source_regions
-         (source_region_id, file_id, path, language, kind, containing_symbol_id,
-          start_line, start_column, end_line, end_column, start_byte, end_byte,
-          metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn complexity_metrics_multi_insert_sql(rows: usize) -> String {
-    multi_row_insert_sql(
-        "INSERT INTO complexity_metrics
-         (complexity_metric_id, file_id, path, language, scope, symbol_id, algorithm_id,
-          covered_lines, covered_bytes, decision_count, loop_count, max_nesting_depth,
-          parameter_count, start_line, start_column, end_line, end_column, start_byte,
-          end_byte, metadata_json)",
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-}
-
-fn multi_row_insert_sql(prefix: &str, group: &str, rows: usize) -> String {
-    let groups = std::iter::repeat_n(group, rows)
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!("{prefix} VALUES {groups}")
-}
-
-fn insert_complexity_metrics(
-    single: &mut CachedStatement<'_>,
-    multi: &mut CachedStatement<'_>,
-    chunk_size: usize,
-    file: &ArtifactFile,
-    symbol_lookup: &SymbolLookup<'_>,
-) -> rusqlite::Result<i64> {
-    let mut inserted = 0i64;
-    let mut chunk_rows: Vec<&ArtifactComplexityMetric> = Vec::with_capacity(256);
-    let mut chunk_valid: Vec<Option<&str>> = Vec::with_capacity(256);
-
-    for metric in &file.complexity_metrics {
-        let valid_id = valid_symbol_id(symbol_lookup, metric.symbol_id.as_deref());
-        chunk_rows.push(metric);
-        chunk_valid.push(valid_id);
-        if chunk_rows.len() == chunk_size {
-            flush_complexity_metric_chunk(multi, file, &chunk_rows, &chunk_valid)?;
-            inserted += chunk_size as i64;
-            chunk_rows.clear();
-            chunk_valid.clear();
+/// Builds a multi-row `INSERT ... VALUES ...` statement where slots `1..=shared_cols`
+/// are bound once and reused across every row tuple, and each row binds its own
+/// `per_row_cols` sequential parameters starting at `shared_cols + 1`.
+fn multi_row_insert_shared_sql(
+    prefix: &str,
+    shared_cols: usize,
+    per_row_cols: usize,
+    rows: usize,
+) -> String {
+    use std::fmt::Write;
+    let mut sql =
+        String::with_capacity(prefix.len() + 8 + rows * (4 + (shared_cols + per_row_cols) * 6));
+    sql.push_str(prefix);
+    sql.push_str(" VALUES ");
+    let mut next_param = shared_cols + 1;
+    for row in 0..rows {
+        if row > 0 {
+            sql.push_str(", ");
         }
+        sql.push('(');
+        let mut first = true;
+        for shared in 1..=shared_cols {
+            if !first {
+                sql.push_str(", ");
+            }
+            let _ = write!(sql, "?{shared}");
+            first = false;
+        }
+        for _ in 0..per_row_cols {
+            if !first {
+                sql.push_str(", ");
+            }
+            let _ = write!(sql, "?{next_param}");
+            next_param += 1;
+            first = false;
+        }
+        sql.push(')');
     }
-
-    for (metric, valid_id) in chunk_rows.into_iter().zip(chunk_valid) {
-        single.execute(params![
-            metric.complexity_metric_id,
-            file.file_id,
-            file.path,
-            file.language,
-            metric.scope,
-            valid_id,
-            metric.algorithm_id,
-            metric.covered_lines,
-            metric.covered_bytes,
-            metric.decision_count,
-            metric.loop_count,
-            metric.max_nesting_depth,
-            metric.parameter_count,
-            metric.start_line,
-            metric.start_column,
-            metric.end_line,
-            metric.end_column,
-            metric.start_byte,
-            metric.end_byte,
-            metric.metadata_json,
-        ])?;
-        inserted += 1;
-    }
-    Ok(inserted)
+    sql
 }
 
 fn insert_parse_diagnostics_for_file_id(
@@ -2036,6 +1457,9 @@ fn insert_parse_diagnostics_for_file_id(
     file: &ArtifactFile,
     file_id: &str,
 ) -> rusqlite::Result<i64> {
+    if file.parse_diagnostics.is_empty() {
+        return Ok(0);
+    }
     let mut stmt = tx.prepare_cached(
         "INSERT INTO parse_diagnostics
          (diagnostic_id, file_id, path, language, kind, message, start_line, start_column,
@@ -2066,6 +1490,9 @@ fn insert_parse_diagnostics_rows(
     stmt: &mut CachedStatement<'_>,
     file: &ArtifactFile,
 ) -> rusqlite::Result<i64> {
+    if file.parse_diagnostics.is_empty() {
+        return Ok(0);
+    }
     for diagnostic in &file.parse_diagnostics {
         stmt.execute(params![
             diagnostic.diagnostic_id,

@@ -2,7 +2,8 @@
 //! Handles inheritance, method calls, and other symbol relationships
 
 use crate::base::{
-    BaseExtractor, Relationship, RelationshipKind, Symbol, SymbolKind, UnresolvedTarget,
+    BaseExtractor, ContainingSymbolIndex, Relationship, RelationshipKind, Symbol, SymbolKind,
+    UnresolvedTarget,
 };
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
 use tree_sitter::Node;
@@ -17,16 +18,41 @@ pub(super) fn walk_tree_for_relationships(
     relationships: &mut Vec<Relationship>,
     depth: u32,
 ) {
+    let containing_index = ContainingSymbolIndex::new(symbols, &extractor.base.file_path);
+    walk_tree_for_relationships_indexed(
+        extractor,
+        node,
+        symbols,
+        &containing_index,
+        relationships,
+        depth,
+    );
+}
+
+fn walk_tree_for_relationships_indexed(
+    extractor: &mut super::PowerShellExtractor,
+    node: Node,
+    symbols: &[Symbol],
+    containing_index: &ContainingSymbolIndex<'_>,
+    relationships: &mut Vec<Relationship>,
+    depth: u32,
+) {
     if !should_visit_tree_depth(depth) {
         return;
     }
 
     match node.kind() {
         "command" => {
-            extract_command_relationships(extractor, node, symbols, relationships);
+            extract_command_relationships(
+                extractor,
+                node,
+                symbols,
+                containing_index,
+                relationships,
+            );
         }
         "invocation_expression" | "invokation_expression" => {
-            extract_invocation_relationships(extractor, node, symbols);
+            extract_invocation_relationships(extractor, node, containing_index);
         }
         "class_definition" | "class_statement" => {
             extract_inheritance_relationships(extractor, node, symbols, relationships);
@@ -39,7 +65,14 @@ pub(super) fn walk_tree_for_relationships(
     };
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        walk_tree_for_relationships(extractor, child, symbols, relationships, child_depth);
+        walk_tree_for_relationships_indexed(
+            extractor,
+            child,
+            symbols,
+            containing_index,
+            relationships,
+            child_depth,
+        );
     }
 }
 
@@ -49,14 +82,14 @@ fn extract_command_relationships(
     extractor: &mut super::PowerShellExtractor,
     node: Node,
     symbols: &[Symbol],
+    containing_index: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     let Some((command_name_node, command_name)) = invoked_command(&extractor.base, node) else {
         return;
     };
-    let Some(caller) = extractor
-        .base
-        .find_containing_symbol(&node, symbols)
+    let Some(caller) = containing_index
+        .find(node)
         .filter(|symbol| is_call_scope(symbol) && symbol.start_byte != node.start_byte() as u32)
     else {
         return;
@@ -256,16 +289,15 @@ fn is_interface_name(name: &str) -> bool {
 fn extract_invocation_relationships(
     extractor: &mut super::PowerShellExtractor,
     node: Node,
-    symbols: &[Symbol],
+    containing_index: &ContainingSymbolIndex<'_>,
 ) {
     let Some((name_node, method_name)) =
         super::type_facts::invocation_member_name(&extractor.base, node)
     else {
         return;
     };
-    let Some(caller) = extractor
-        .base
-        .find_containing_symbol(&node, symbols)
+    let Some(caller) = containing_index
+        .find(node)
         .filter(|symbol| is_call_scope(symbol))
     else {
         return;

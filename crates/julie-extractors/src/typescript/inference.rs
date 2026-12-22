@@ -35,7 +35,7 @@ fn parse_content(
     };
     parser.set_language(&language)?;
     let tree = parser
-        .parse(&extractor.base().content, None)
+        .parse(extractor.base().content.as_str(), None)
         .ok_or("Failed to parse content")?;
     Ok(tree)
 }

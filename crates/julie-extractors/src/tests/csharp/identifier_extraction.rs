@@ -119,22 +119,17 @@ public class Ptr {
             "genuine unsafe pointer pointee `Node` must remain a type_usage"
         );
 
-        // Unsafe gate honored on the misparse shape: `K` (declaration name) is not
-        // resurrected as a value read, and `limit` keeps its current type_usage.
+        // tree-sitter-c-sharp 0.25+ parses `limit * K` in an argument list as
+        // multiplication even inside `unsafe` (only preferring a declaration
+        // after `out`), so both operands are variable_refs.
         let var_refs: Vec<&str> = identifiers
             .iter()
             .filter(|id| id.kind == IdentifierKind::VariableRef)
             .map(|id| id.name.as_str())
             .collect();
         assert!(
-            !var_refs.contains(&"K"),
-            "inside `unsafe`, the pointer parse is authoritative; `K` must not become a variable_ref; got {var_refs:?}"
-        );
-        assert!(
-            identifiers
-                .iter()
-                .any(|id| id.name == "limit" && id.kind == IdentifierKind::TypeUsage),
-            "inside `unsafe`, `limit` keeps its (unchanged) type_usage behavior"
+            var_refs.contains(&"limit") && var_refs.contains(&"K"),
+            "multiplication inside unsafe argument list must emit variable_refs for both operands; got {var_refs:?}"
         );
     }
 
@@ -1174,5 +1169,119 @@ class Sample {
                 .and_then(|metadata| metadata.get("access"))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn csharp_025_conditional_access_chains_and_xml_doc_regions() {
+        let code = r#"namespace Demo;
+
+public class Service
+{
+    /// <summary>Runs the pipeline.</summary>
+    /// <param name="a">Root handle.</param>
+    public void Run(dynamic? a, dynamic? logger)
+    {
+        a?.Inner.Flush();
+        a?.Next?.Commit();
+        logger?.LogInformation("saved");
+    }
+}
+"#;
+        let results = crate::pipeline::extract_canonical(
+            "Service.cs",
+            code,
+            std::path::Path::new("/tmp/test"),
+        )
+        .expect("canonical C# extraction should succeed");
+        assert!(
+            results.parse_diagnostics.is_empty(),
+            "{:#?}",
+            results.parse_diagnostics
+        );
+
+        let run = results
+            .symbols
+            .iter()
+            .find(|symbol| symbol.name == "Run")
+            .expect("Run method symbol");
+        assert_eq!(
+            run.doc_comment.as_deref(),
+            Some(
+                "/// <summary>Runs the pipeline.</summary>\n/// <param name=\"a\">Root handle.</param>"
+            )
+        );
+
+        let doc_regions: Vec<_> = results
+            .source_regions
+            .iter()
+            .filter(|region| region.kind == crate::base::SourceRegionKind::DocComment)
+            .collect();
+        assert_eq!(doc_regions.len(), 1, "expected one XML doc comment region");
+        assert_eq!(
+            doc_regions[0].containing_symbol_id.as_deref(),
+            Some(run.id.as_str())
+        );
+        assert_eq!(doc_regions[0].start_line, 5);
+        assert_eq!(doc_regions[0].end_line, 6);
+
+        let receiver_meta = |name: &str, kind: IdentifierKind| {
+            let ident = results
+                .identifiers
+                .iter()
+                .find(|id| id.name == name && id.kind == kind)
+                .unwrap_or_else(|| panic!("missing identifier {name} ({kind:?})"));
+            let receiver = ident
+                .metadata
+                .as_ref()
+                .and_then(|m| m.get("receiver"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string);
+            let qualifier = ident
+                .metadata
+                .as_ref()
+                .and_then(|m| m.get("receiver_qualifier"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string);
+            (receiver, qualifier)
+        };
+        assert_eq!(
+            receiver_meta("Inner", IdentifierKind::MemberAccess),
+            (Some("a".to_string()), None)
+        );
+        assert_eq!(
+            receiver_meta("Flush", IdentifierKind::Call),
+            (Some("Inner".to_string()), Some("a".to_string()))
+        );
+        assert_eq!(
+            receiver_meta("Next", IdentifierKind::MemberAccess),
+            (Some("a".to_string()), None)
+        );
+        assert_eq!(
+            receiver_meta("Commit", IdentifierKind::Call),
+            (Some("Next".to_string()), Some("a".to_string()))
+        );
+        assert_eq!(
+            receiver_meta("LogInformation", IdentifierKind::Call),
+            (Some("logger".to_string()), None)
+        );
+
+        let commit_pending = results
+            .structured_pending_relationships
+            .iter()
+            .find(|rel| rel.target.terminal_name == "Commit")
+            .expect("Commit pending relationship");
+        assert_eq!(commit_pending.target.display_name, "a.Next.Commit");
+        let commit_span = commit_pending.span.expect("Commit span");
+        assert_eq!(
+            &code[commit_span.start_byte as usize..commit_span.end_byte as usize],
+            "a?.Next?.Commit()"
+        );
+
+        let saved_literal = results
+            .literals
+            .iter()
+            .find(|lit| lit.literal_text == "saved")
+            .expect("saved literal");
+        assert_eq!(saved_literal.carrier.as_deref(), Some("LogInformation"));
     }
 }

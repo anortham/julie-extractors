@@ -374,9 +374,21 @@ fn collect_node(
         } else {
             SourceRegionKind::Comment
         };
-        collector
-            .regions
-            .push(region_for_node(file_path, language, node, kind, None));
+        let region = if language == "csharp" && node_kind == "documentation_comment" {
+            let trimmed_end = text
+                .map(|raw| node.start_byte() + raw.trim_end_matches(['\r', '\n']).len())
+                .unwrap_or_else(|| node.end_byte());
+            if let Some(span) =
+                NormalizedSpan::from_content_range(content, node.start_byte(), trimmed_end)
+            {
+                region_for_span(file_path, language, span, kind, None)
+            } else {
+                region_for_node(file_path, language, node, kind, None)
+            }
+        } else {
+            region_for_node(file_path, language, node, kind, None)
+        };
+        collector.regions.push(region);
     } else if config.html_comment_node_kinds.contains(&node_kind) {
         if let Some(text) = node_text(content, node)
             && is_html_comment(text)
@@ -1134,7 +1146,7 @@ fn config_for_language(language: &str) -> Option<RegionLanguageConfig> {
             embedded_node_kinds: &[],
         }),
         "csharp" => Some(RegionLanguageConfig {
-            comment_node_kinds: &["comment"],
+            comment_node_kinds: &["comment", "documentation_comment"],
             string_literal_node_kinds: &[
                 "string_literal",
                 "verbatim_string_literal",

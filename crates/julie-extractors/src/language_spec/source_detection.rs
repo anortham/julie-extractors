@@ -77,7 +77,11 @@ where
         let blanked = crate::preprocess::blanked_source("cpp", source);
         let probe_source = blanked.as_deref().unwrap_or(source);
         if let Some((language, tree)) = header_probe(probe_source)? {
-            return Ok(Some((language, Some(tree))));
+            // Only reuse the C++-blanked probe tree when the header resolved to
+            // C++ or when blanking was a no-op; plain C headers with uppercase
+            // macros must be parsed unblanked by the C grammar.
+            let reusable_tree = (language == "cpp" || blanked.is_none()).then_some(tree);
+            return Ok(Some((language, reusable_tree)));
         }
         return Ok(Some(("c", None)));
     }

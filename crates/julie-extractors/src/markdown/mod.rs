@@ -214,13 +214,13 @@ impl MarkdownExtractor {
             ..Default::default()
         };
 
-        let mut symbol = self.base.create_symbol(
+        let symbol = self.base.create_symbol_with_body_span(
             &node,
             "frontmatter".to_string(),
             SymbolKind::Property, // Metadata property
             options,
+            None,
         );
-        self.base.set_body_span(&mut symbol, None);
 
         Some(symbol)
     }
@@ -242,7 +242,7 @@ impl MarkdownExtractor {
                 if let Some(value) = &key.value {
                     metadata.insert("value".to_string(), json!(value));
                 }
-                let mut symbol = self.base.create_symbol_from_span(
+                let symbol = self.base.create_symbol_from_span_with_body_span(
                     &node,
                     span,
                     key.name,
@@ -253,8 +253,8 @@ impl MarkdownExtractor {
                         metadata: Some(metadata),
                         ..Default::default()
                     },
+                    None,
                 );
-                self.base.set_body_span(&mut symbol, None);
                 Some(symbol)
             })
             .collect()
@@ -332,13 +332,13 @@ impl MarkdownExtractor {
             ..Default::default()
         };
 
-        let mut symbol = self.base.create_symbol(
+        let symbol = self.base.create_symbol_with_body_span(
             &node,
             heading_text,
             SymbolKind::Module, // Treat sections as modules for semantic grouping
             options,
+            None,
         );
-        self.base.set_body_span(&mut symbol, None);
 
         Some(symbol)
     }

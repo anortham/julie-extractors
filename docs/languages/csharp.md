@@ -272,15 +272,10 @@ requires no parser diagnostics.
 
 ## Grammar freshness
 
-The grammar is pinned in `Cargo.lock` to the fork
-`https://github.com/anortham/tree-sitter-c-sharp` at
-`388c0e74f41a3f074f4bbc0f62aaf4e6ca48fffe`, package version `0.23.5`. This exact
-commit is pushed on [`fix/issue-19`](https://github.com/anortham/tree-sitter-c-sharp/pull/1).
-
-The freshness report marks the pin as `drift` because the fork's `master` head
-is still `688cf95ae4c984638557dab73253bd66719bdd5c`. That is expected while the
-feature commit awaits review and merge; the dependency uses the pushed PR commit,
-not an unpushed or local revision.
+The grammar resolves from crates.io as `tree-sitter-c-sharp = "0.25.0"`, which
+includes upstream support for C# 14 `#:` file-based application directives and
+`@$`/`$@` interpolated-verbatim string fixes previously maintained on the
+`anortham/tree-sitter-c-sharp` fork.
 
 ```bash
 node scripts/grammar-freshness-report.mjs --format json

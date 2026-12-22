@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::{Number, Value};
 
+use super::extractor::content_line_starts;
 use super::source_regions::{SourceRegionLine, source_region_lines};
 use super::span::NormalizedSpan;
 use super::types::{SourceRegion, SourceRegionKind, StructuralFact, stable_location_id};
@@ -15,33 +16,37 @@ pub fn collect_marker_structural_facts(
     content: &str,
     source_regions: &[SourceRegion],
 ) -> Vec<StructuralFact> {
-    source_regions
-        .iter()
-        .filter(|region| {
-            matches!(
-                region.kind,
-                SourceRegionKind::Comment | SourceRegionKind::DocComment
-            )
-        })
-        .flat_map(|region| {
-            source_region_lines(content, region)
-                .into_iter()
-                .filter_map(|line| marker_fact_for_line(content, region, line))
-        })
-        .collect()
+    let mut line_starts: Option<Vec<usize>> = None;
+    let mut facts = Vec::new();
+    for region in source_regions.iter().filter(|region| {
+        matches!(
+            region.kind,
+            SourceRegionKind::Comment | SourceRegionKind::DocComment
+        )
+    }) {
+        for line in source_region_lines(content, region) {
+            if let Some(fact) = marker_fact_for_line(content, region, line, &mut line_starts) {
+                facts.push(fact);
+            }
+        }
+    }
+    facts
 }
 
 fn marker_fact_for_line(
     content: &str,
     region: &SourceRegion,
     line: SourceRegionLine<'_>,
+    line_starts: &mut Option<Vec<usize>>,
 ) -> Option<StructuralFact> {
     let semantic = semantic_line(line.text)?;
     let marker = marker_prefix(semantic.text)?;
     let end_offset = semantic.text.trim_end().len();
     let start_byte = line.start_byte + semantic.start_offset;
     let end_byte = line.start_byte + semantic.start_offset + end_offset;
-    let span = NormalizedSpan::from_content_range(content, start_byte, end_byte)?;
+    let starts = line_starts.get_or_insert_with(|| content_line_starts(content));
+    let span =
+        NormalizedSpan::from_content_range_with_line_starts(content, starts, start_byte, end_byte)?;
 
     let mut metadata = HashMap::from([
         (

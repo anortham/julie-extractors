@@ -1,6 +1,6 @@
 [package]
 name = "julie-extractors"
-version = "3.14.0"
+version = "3.15.0"
 edition = "2024"
 authors = ["Alan"]
 description = "Tree-sitter extraction engine for julie-extract artifacts"
@@ -32,7 +32,7 @@ tree-sitter = "=0.26.11"
 tree-sitter-bash = "0.25.1"
 tree-sitter-c = "0.24.2"
 tree-sitter-cpp = "0.23.4"
-tree-sitter-c-sharp = { git = "https://github.com/anortham/tree-sitter-c-sharp", rev = "388c0e74f41a3f074f4bbc0f62aaf4e6ca48fffe" }
+tree-sitter-c-sharp = "0.25.0"
 tree-sitter-css = "0.25.0"
 tree-sitter-go = "0.25.0"
 tree-sitter-html = "0.23.2"
@@ -54,12 +54,12 @@ tree-sitter-typescript = "0.23.2"
 tree-sitter-scala = "0.26.0"
 
 tree-sitter-gdscript = "6.1.0"
-tree-sitter-qmljs = { git = "https://github.com/yuja/tree-sitter-qmljs", rev = "606a66b96a13ef30ed5c7ec7e5adc20a9a40157a" }
+tree-sitter-qmljs = "0.3.1"
 tree-sitter-qmldir = { git = "https://github.com/tree-sitter-grammars/tree-sitter-qmldir", rev = "c57e00865a1a6f1cca83340d6dad91f13df55479" }
 tree-sitter-gomod = { git = "https://github.com/anortham/tree-sitter-go-mod", rev = "655fba88f326a7c8588d118c716428d038296189" }
 tree-sitter-gosum = { git = "https://github.com/anortham/tree-sitter-go-sum", rev = "b1727178d527bf4171dc4772afca3d220def49cd" }
 tree-sitter-regex = { path = "../../vendor/tree-sitter-regex" }
-tree-sitter-razor = { git = "https://github.com/anortham/tree-sitter-razor", rev = "c1a8585fc91ef916bb43e4fab34cbead24b2d9e0" }
+tree-sitter-razor = { git = "https://github.com/anortham/tree-sitter-razor", rev = "446857a23ffe6593d57a544827f4c9e36a19a16c" }
 tree-sitter-powershell = { path = "../../vendor/tree-sitter-powershell" }
 
 tree-sitter-dart = "0.2.0"

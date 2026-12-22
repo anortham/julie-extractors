@@ -12,6 +12,7 @@ use serde_json::Value;
 use tree_sitter::{Node, Tree};
 
 use super::blocks;
+use crate::base::extractor::content_line_starts;
 use crate::base::structural_fact_builders::{base_metadata, fact_for_span, insert_string};
 use crate::base::{NormalizedSpan, StructuralFact, Symbol};
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
@@ -114,7 +115,15 @@ pub(crate) fn markdown_facts(
             metadata,
         ));
     }
-    collect_blocks(tree.root_node(), file_path, content, &mut facts, 0);
+    let mut line_starts: Option<Vec<usize>> = None;
+    collect_blocks(
+        tree.root_node(),
+        file_path,
+        content,
+        &mut line_starts,
+        &mut facts,
+        0,
+    );
     facts
 }
 
@@ -141,6 +150,7 @@ fn collect_blocks(
     node: Node<'_>,
     file_path: &str,
     content: &str,
+    line_starts: &mut Option<Vec<usize>>,
     facts: &mut Vec<StructuralFact>,
     depth: u32,
 ) {
@@ -148,11 +158,13 @@ fn collect_blocks(
         return;
     }
     match node.kind() {
-        "list_item" => facts.extend(task_list_item_fact(node, file_path, content)),
+        "list_item" => facts.extend(task_list_item_fact(node, file_path, content, line_starts)),
         "paragraph" => {
             for item in blocks::definition_items(content, node) {
-                let Some(span) = NormalizedSpan::from_content_range(content, item.start, item.end)
-                else {
+                let starts = line_starts.get_or_insert_with(|| content_line_starts(content));
+                let Some(span) = NormalizedSpan::from_content_range_with_line_starts(
+                    content, starts, item.start, item.end,
+                ) else {
                     continue;
                 };
                 let mut metadata = base_metadata("document_structure");
@@ -176,11 +188,16 @@ fn collect_blocks(
     };
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        collect_blocks(child, file_path, content, facts, child_depth);
+        collect_blocks(child, file_path, content, line_starts, facts, child_depth);
     }
 }
 
-fn task_list_item_fact(item: Node<'_>, file_path: &str, content: &str) -> Option<StructuralFact> {
+fn task_list_item_fact(
+    item: Node<'_>,
+    file_path: &str,
+    content: &str,
+    line_starts: &mut Option<Vec<usize>>,
+) -> Option<StructuralFact> {
     let mut cursor = item.walk();
     let children: Vec<Node> = item.children(&mut cursor).collect();
     let checked = children.iter().find_map(|child| match child.kind() {
@@ -202,7 +219,13 @@ fn task_list_item_fact(item: Node<'_>, file_path: &str, content: &str) -> Option
             .get(item.byte_range())?
             .trim_end_matches(['\n', '\r'])
             .len();
-    let span = NormalizedSpan::from_content_range(content, item.start_byte(), end)?;
+    let starts = line_starts.get_or_insert_with(|| content_line_starts(content));
+    let span = NormalizedSpan::from_content_range_with_line_starts(
+        content,
+        starts,
+        item.start_byte(),
+        end,
+    )?;
     Some(fact_for_span(
         file_path,
         "markdown",

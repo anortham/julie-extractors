@@ -117,7 +117,10 @@ pub use base::{
 };
 
 // Re-export the public API - canonical extraction functions
-pub use pipeline::{extract_canonical, extract_canonical_at, extract_canonical_for_language_at};
+pub use pipeline::{
+    extract_canonical, extract_canonical_at, extract_canonical_for_language_at,
+    extract_canonical_with_language_at,
+};
 
 // Re-export language detection utilities
 pub use language::{detect_language_for_path, detect_language_for_source};

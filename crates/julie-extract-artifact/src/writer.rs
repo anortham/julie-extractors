@@ -22,6 +22,7 @@ mod capabilities;
 mod rows;
 mod spool;
 
+pub use capabilities::capability_snapshot_matches;
 pub use spool::{
     ArtifactFileSpool, ArtifactFileSpoolIter, ArtifactFileSpoolReader, ArtifactSpoolError,
     ArtifactSpoolResult, SpoolFileHeader,
@@ -34,7 +35,12 @@ use rows::{
 
 pub type ArtifactWriteResult<T> = Result<T, ArtifactWriteError>;
 
-const SQLITE_STATEMENT_CACHE_CAPACITY: usize = 96;
+const SQLITE_STATEMENT_CACHE_CAPACITY: usize = 160;
+/// Minimum spooled file count on a populated `scan --force` to use the
+/// transactional drop-indexes / bulk-clear / parallel-index-rebuild rewrite
+/// instead of per-file live-indexed DELETE + INSERT. Small scans stay on the
+/// live-indexed path so micro-updates pay no DDL rebuild overhead.
+const FORCE_BULK_REWRITE_THRESHOLD: usize = 64;
 type ProducerGeneration = (String, String, String);
 
 #[derive(Clone)]
@@ -870,16 +876,19 @@ impl ArtifactWriter {
                 row_counts.files += 1;
                 row_counts.revision_file_changes += file_row_inserters
                     .insert_revision_file_change(rev_id, &file.file_id, &file.path, change_kind)?;
-                if file.status != FileStatus::Unsupported {
+                let symbol_lookup = if file.status != FileStatus::Unsupported {
                     let symbol_lookup = SymbolLookup::from_file(&file);
                     row_counts.symbols += file_row_inserters
                         .insert_symbols_with_lookup(&file, Some(&symbol_lookup))?;
-                    child_row_inserters.insert_child_rows_with_lookup(
-                        &file,
-                        &symbol_lookup,
-                        &mut row_counts,
-                    )?;
-                }
+                    symbol_lookup
+                } else {
+                    SymbolLookup::from_file(&file)
+                };
+                child_row_inserters.insert_child_rows_with_lookup(
+                    &file,
+                    &symbol_lookup,
+                    &mut row_counts,
+                )?;
                 files_written += 1;
             }
             child_row_inserters.take_reference_site_conflicts()
@@ -902,8 +911,7 @@ impl ArtifactWriter {
             finalize_revision_counts(&tx, id, &row_counts, &capability_rows_written)?;
         }
 
-        create_secondary_indexes(&tx)?;
-        create_bulk_load_triggers(&tx)?;
+        build_bulk_load_indexes(&tx)?;
         clock.lap(|phases| &mut phases.index_build);
         verify_foreign_keys(&tx)?;
         clock.lap(|phases| &mut phases.foreign_key_check);
@@ -1041,8 +1049,7 @@ impl ArtifactWriter {
         {
             clock.lap(|phases| &mut phases.plan);
             if bulk_load {
-                create_secondary_indexes(&tx)?;
-                create_bulk_load_triggers(&tx)?;
+                build_bulk_load_indexes(&tx)?;
                 clock.lap(|phases| &mut phases.index_build);
                 verify_foreign_keys(&tx)?;
                 clock.lap(|phases| &mut phases.foreign_key_check);
@@ -1144,8 +1151,7 @@ impl ArtifactWriter {
 
         finalize_revision_counts(&tx, revision_id, &row_counts, &capability_rows_written)?;
         if bulk_load {
-            create_secondary_indexes(&tx)?;
-            create_bulk_load_triggers(&tx)?;
+            build_bulk_load_indexes(&tx)?;
             clock.lap(|phases| &mut phases.index_build);
             verify_foreign_keys(&tx)?;
             clock.lap(|phases| &mut phases.foreign_key_check);
@@ -1176,6 +1182,15 @@ impl ArtifactWriter {
         spool: &ArtifactFileSpool,
     ) -> ArtifactWriteResult<WriteResult> {
         self.ensure_full_rebuild_mode(&revision)?;
+        if !self.bulk_load_eligible
+            && revision.operation == WriteOperation::Scan
+            && revision.mode == Some(WriteMode::Force)
+            && preserved_missing_paths.is_empty()
+            && snapshot_paths.len() >= FORCE_BULK_REWRITE_THRESHOLD
+            && spool_eligible_for_force_bulk_rewrite(spool, snapshot_paths)?
+        {
+            return self.write_scan_spooled_force_bulk_rewrite(revision, snapshot_paths, spool);
+        }
         self.write_scan_with_bulk_load(|writer, bulk_load| {
             writer.write_scan_spooled_snapshot_in_mode(
                 revision,
@@ -1184,6 +1199,190 @@ impl ArtifactWriter {
                 spool,
                 bulk_load,
             )
+        })
+    }
+
+    /// Durable WAL-mode bulk rewrite for large `scan --force` operations on a
+    /// populated artifact. Keeps `journal_mode = WAL` and `synchronous = NORMAL`
+    /// so a mid-write crash rolls back cleanly to the previous artifact state,
+    /// while dropping secondary indexes and bulk-clearing fact tables inside the
+    /// transaction instead of running thousands of live-indexed per-file DELETEs.
+    fn write_scan_spooled_force_bulk_rewrite(
+        &mut self,
+        revision: RevisionInput,
+        snapshot_paths: &[String],
+        spool: &ArtifactFileSpool,
+    ) -> ArtifactWriteResult<WriteResult> {
+        self.ensure_not_poisoned()?;
+        let setup_started = Instant::now();
+        begin_force_bulk_rewrite(self.conn())?;
+        let setup_elapsed = setup_started.elapsed();
+        let outcome =
+            self.write_scan_spooled_force_bulk_rewrite_tx(revision, snapshot_paths, spool);
+        let restore_result = end_force_bulk_rewrite(self.conn());
+        match (outcome, restore_result) {
+            (Ok(mut result), Ok(())) => {
+                self.staged_full_rebuild = None;
+                self.accept_staged_producer_generation();
+                result.phases.plan += setup_elapsed;
+                let cp_started = Instant::now();
+                if let Err(source) = checkpoint_wal(self.conn()) {
+                    return Err(ArtifactWriteError::JournalRestoreFailedAfterCommit { source });
+                }
+                result.phases.wal_checkpoint += cp_started.elapsed();
+                Ok(result)
+            }
+            (Ok(_), Err(source)) => {
+                if self.staged_full_rebuild.is_some() {
+                    self.staged_full_rebuild = None;
+                    self.accept_staged_producer_generation();
+                }
+                self.poisoned = Some(format!(
+                    "foreign-key/pragma restoration failed after a committed force bulk rewrite: {source}"
+                ));
+                Err(ArtifactWriteError::JournalRestoreFailedAfterCommit { source })
+            }
+            (Err(write_error), Ok(())) => Err(write_error),
+            (Err(write_error), Err(restore_error)) => {
+                self.poisoned = Some(format!(
+                    "foreign-key/pragma restoration failed after a failed force bulk rewrite: {restore_error}"
+                ));
+                Err(ArtifactWriteError::BulkLoadRestoreFailed {
+                    write_error: Box::new(write_error),
+                    restore_error,
+                })
+            }
+        }
+    }
+
+    fn write_scan_spooled_force_bulk_rewrite_tx(
+        &mut self,
+        revision: RevisionInput,
+        snapshot_paths: &[String],
+        spool: &ArtifactFileSpool,
+    ) -> ArtifactWriteResult<WriteResult> {
+        let mut clock = PhaseClock::start();
+        let capability_snapshot = self.staged_capability_snapshot();
+        let staged_full_rebuild = self.staged_full_rebuild.clone();
+        let target = producer_generation(&self.metadata);
+        let (expected, expected_artifact_id) = match &staged_full_rebuild {
+            Some(staged) => (
+                staged.expected_producer_generation.clone(),
+                staged.expected_artifact_id.clone(),
+            ),
+            None => {
+                let (expected, _) = self.producer_generation_precondition();
+                (expected, self.metadata.artifact_id.clone())
+            }
+        };
+
+        let tx = self
+            .connection
+            .as_mut()
+            .expect("artifact writer is closed")
+            .unchecked_transaction()?;
+        verify_artifact_write_preconditions(&tx, &expected, &target, &expected_artifact_id, true)?;
+
+        let existing_by_path: HashMap<String, ExistingFile> = if staged_full_rebuild.is_some() {
+            HashMap::new()
+        } else {
+            load_existing_files(&tx)?
+                .into_iter()
+                .map(|existing| (existing.path.clone(), existing))
+                .collect()
+        };
+
+        drop_secondary_indexes(&tx)?;
+        drop_bulk_load_triggers(&tx)?;
+        if staged_full_rebuild.is_some() {
+            clear_artifact_for_full_rebuild(&tx)?;
+        } else {
+            clear_fact_tables_for_force_rewrite(&tx)?;
+        }
+
+        let capability_rows_written = capabilities::sync_optional_capability_snapshot_in_tx(
+            &tx,
+            capability_snapshot.as_ref(),
+        )?;
+        let snapshot_set: HashSet<&str> = snapshot_paths.iter().map(String::as_str).collect();
+        let deleted: Vec<&ExistingFile> = existing_by_path
+            .values()
+            .filter(|existing| !snapshot_set.contains(existing.path.as_str()))
+            .collect();
+
+        let parent_revision_id = current_revision_id(&tx)?;
+        let revision_id = insert_revision(&tx, parent_revision_id, &revision)?;
+        write_metadata(&tx, &self.metadata)?;
+        establish_staged_index_level(&tx, self.staged_index_level.as_deref())?;
+        let mut row_counts = RowCounts::default();
+        clock.lap(|phases| &mut phases.plan);
+
+        let mut files_written = 0usize;
+        let reference_site_conflicts = {
+            let mut file_row_inserters = FileRowInserters::prepare(&tx)?;
+            let mut child_row_inserters =
+                ChildRowInserters::prepare(&tx, self.staged_index_level.as_deref())?;
+            let mut reader = spool.reader()?;
+            while let Some(header) = reader.next_header() {
+                let header = header?;
+                let file = reader.read_file(header)?;
+                let existing = existing_by_path.get(file.path.as_str());
+                let change_kind = file_change_kind(&file, existing);
+                file_row_inserters.insert_file(revision_id, &file)?;
+                row_counts.files += 1;
+                row_counts.revision_file_changes += file_row_inserters
+                    .insert_revision_file_change(
+                        revision_id,
+                        &file.file_id,
+                        &file.path,
+                        change_kind,
+                    )?;
+                let symbol_lookup = if file.status != FileStatus::Unsupported {
+                    let symbol_lookup = SymbolLookup::from_file(&file);
+                    row_counts.symbols += file_row_inserters
+                        .insert_symbols_with_lookup(&file, Some(&symbol_lookup))?;
+                    symbol_lookup
+                } else {
+                    SymbolLookup::from_file(&file)
+                };
+                child_row_inserters.insert_child_rows_with_lookup(
+                    &file,
+                    &symbol_lookup,
+                    &mut row_counts,
+                )?;
+                files_written += 1;
+            }
+            for existing in &deleted {
+                row_counts.revision_file_changes += file_row_inserters
+                    .insert_revision_file_change(
+                        revision_id,
+                        &existing.file_id,
+                        &existing.path,
+                        RevisionChangeKind::Deleted,
+                    )?;
+            }
+            child_row_inserters.take_reference_site_conflicts()
+        };
+        clock.lap(|phases| &mut phases.child_rows);
+
+        finalize_revision_counts(&tx, revision_id, &row_counts, &capability_rows_written)?;
+        build_bulk_load_indexes(&tx)?;
+        clock.lap(|phases| &mut phases.index_build);
+        verify_foreign_keys(&tx)?;
+        clock.lap(|phases| &mut phases.foreign_key_check);
+        tx.commit()?;
+        clock.lap(|phases| &mut phases.commit);
+        self.last_capability_rows_written = capability_rows_written;
+
+        Ok(WriteResult {
+            revision_id: Some(revision_id),
+            files_changed: files_written + deleted.len(),
+            files_deleted: deleted.len(),
+            files_skipped: 0,
+            rows_written: row_counts,
+            transactions_committed: 1,
+            reference_site_conflicts,
+            phases: clock.finish(),
         })
     }
 
@@ -1369,8 +1568,7 @@ impl ArtifactWriter {
         {
             clock.lap(|phases| &mut phases.plan);
             if bulk_load {
-                create_secondary_indexes(&tx)?;
-                create_bulk_load_triggers(&tx)?;
+                build_bulk_load_indexes(&tx)?;
                 clock.lap(|phases| &mut phases.index_build);
                 verify_foreign_keys(&tx)?;
                 clock.lap(|phases| &mut phases.foreign_key_check);
@@ -1464,8 +1662,7 @@ impl ArtifactWriter {
 
         finalize_revision_counts(&tx, revision_id, &row_counts, &capability_rows_written)?;
         if bulk_load {
-            create_secondary_indexes(&tx)?;
-            create_bulk_load_triggers(&tx)?;
+            build_bulk_load_indexes(&tx)?;
             clock.lap(|phases| &mut phases.index_build);
             verify_foreign_keys(&tx)?;
             clock.lap(|phases| &mut phases.foreign_key_check);
@@ -1512,6 +1709,103 @@ fn metadata_row_count(connection: &Connection) -> rusqlite::Result<i64> {
     })
 }
 
+fn clear_fact_tables_for_force_rewrite(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "DELETE FROM type_arguments;
+         DELETE FROM type_argument_usages;
+         DELETE FROM identifiers;
+         DELETE FROM relationships;
+         DELETE FROM pending_relationships;
+         DELETE FROM reference_sites;
+         DELETE FROM literals;
+         DELETE FROM source_regions;
+         DELETE FROM structural_facts;
+         DELETE FROM complexity_metrics;
+         DELETE FROM parse_diagnostics;
+         DELETE FROM file_row_counts;
+         DELETE FROM symbol_annotations;
+         DELETE FROM type_facts;
+         DELETE FROM symbols;
+         DELETE FROM files;",
+    )
+}
+
+fn spool_eligible_for_force_bulk_rewrite(
+    spool: &ArtifactFileSpool,
+    snapshot_paths: &[String],
+) -> ArtifactWriteResult<bool> {
+    let snapshot_set: HashSet<&str> = snapshot_paths.iter().map(String::as_str).collect();
+    let mut spooled_paths: HashSet<String> = HashSet::with_capacity(snapshot_paths.len());
+    let mut reader = spool.reader()?;
+    while let Some(header) = reader.next_header() {
+        let header = header?;
+        if header.status == FileStatus::FailedPreserved {
+            return Ok(false);
+        }
+        if !snapshot_set.contains(header.path.as_str()) {
+            return Ok(false);
+        }
+        if !spooled_paths.insert(header.path) {
+            return Ok(false);
+        }
+    }
+    Ok(spooled_paths.len() == snapshot_set.len())
+}
+
+fn temp_dir_is_writable() -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir();
+    let seq = PROBE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let probe = dir.join(format!(
+        ".julie-sqlite-tmp-probe-{}-{seq}",
+        std::process::id()
+    ));
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Ok(file) => {
+            drop(file);
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn enable_parallel_file_temp_store_if_available(connection: &Connection) -> rusqlite::Result<bool> {
+    if !temp_dir_is_writable() {
+        return Ok(false);
+    }
+    // SQLite's `sqlite3VdbeSorterInit` forces `nWorker = 0` whenever
+    // `sqlite3TempInMemory(db)` is true (`temp_store = MEMORY`) and disables
+    // the contiguous PMA arena allocator. Use `temp_store = FILE` only around
+    // `CREATE INDEX` when the system temp directory is usable so statement
+    // journals during row inserts stay in memory while `PRAGMA threads`
+    // parallelizes index sorts.
+    connection.pragma_update(None, "temp_store", "FILE")?;
+    let threads = std::thread::available_parallelism()
+        .map_or(8, |count| count.get().min(8))
+        .max(1) as i64;
+    connection.pragma_update(None, "threads", threads)?;
+    Ok(true)
+}
+
+fn begin_force_bulk_rewrite(connection: &Connection) -> rusqlite::Result<()> {
+    connection.pragma_update(None, "foreign_keys", "OFF")?;
+    Ok(())
+}
+
+fn end_force_bulk_rewrite(connection: &Connection) -> rusqlite::Result<()> {
+    connection.pragma_update(None, "threads", 0)?;
+    connection.pragma_update(None, "temp_store", "MEMORY")?;
+    connection.pragma_update(None, "cache_size", crate::memory::bulk_cache_size_kib())?;
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(())
+}
+
 fn clear_artifact_for_full_rebuild(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch(
         "DELETE FROM type_arguments;
@@ -1534,6 +1828,8 @@ fn clear_artifact_for_full_rebuild(tx: &Transaction<'_>) -> rusqlite::Result<()>
          DELETE FROM extraction_revisions;
          DELETE FROM artifact_metadata;
          DELETE FROM parser_inventory;
+         DELETE FROM language_capability_fixtures;
+         DELETE FROM language_capability_gaps;
          DELETE FROM language_capabilities;",
     )
 }
@@ -1749,13 +2045,6 @@ fn begin_bulk_load(connection: &Connection) -> rusqlite::Result<()> {
     connection.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
     connection.pragma_update(None, "journal_mode", "MEMORY")?;
     connection.pragma_update(None, "synchronous", "OFF")?;
-    // Allow SQLite's sorter to use worker threads during bulk CREATE INDEX.
-    // Bundled SQLite is built with SQLITE_MAX_WORKER_THREADS = 8; raising from 4 to 8
-    // cut index_build on crates/ by ~27%.
-    let threads = std::thread::available_parallelism()
-        .map_or(8, |count| count.get().min(8))
-        .max(1) as i64;
-    connection.pragma_update(None, "threads", threads)?;
     // Enforcement is restored before the write is allowed to commit, by a whole-database
     // `foreign_key_check` — see `verify_foreign_keys`. Turning it off for the insert passes is
     // what lets every secondary index stay deferred: SQLite settles a DEFERRED foreign key from
@@ -1766,6 +2055,45 @@ fn begin_bulk_load(connection: &Connection) -> rusqlite::Result<()> {
     // Safe only on this path: the bulk-load gate guarantees a fresh artifact, so no row is ever
     // deleted or rewritten during the write and no ON DELETE CASCADE / SET NULL action is owed.
     connection.pragma_update(None, "foreign_keys", "OFF")?;
+    Ok(())
+}
+
+/// Builds secondary indexes and triggers at the end of a bulk load.
+///
+/// Switches to `temp_store = FILE` and `PRAGMA threads` strictly for the
+/// `CREATE INDEX` batch so statement journals during row inserts remain in
+/// `MEMORY`. With `temp_store = FILE`, SQLite sizes each sorter PMA from
+/// `cache_size` (capped at `SQLITE_MAX_PMASZ`). Capping `cache_size` to 16 MiB
+/// during `CREATE INDEX` flushes dirty table pages early into the OS page cache
+/// and lets worker threads sort multiple PMAs in parallel.
+///
+/// If file-backed sorting fails while the transaction is still active (e.g., a
+/// long Windows `TMP` path, read-only temp dir, or full `/tmp`), this drops any
+/// partial indexes inside the transaction and retries under `temp_store = MEMORY`.
+/// If SQLite already rolled back the transaction (`tx.is_autocommit()`), the
+/// original error is returned immediately so no DDL runs in autocommit mode.
+fn build_bulk_load_indexes(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    const INDEX_BUILD_CACHE_KIB: i64 = -16_384;
+    let bulk_cache = crate::memory::bulk_cache_size_kib();
+    let using_file_temp_store = enable_parallel_file_temp_store_if_available(tx)?;
+    if using_file_temp_store && bulk_cache < INDEX_BUILD_CACHE_KIB {
+        tx.pragma_update(None, "cache_size", INDEX_BUILD_CACHE_KIB)?;
+    }
+    if let Err(err) = create_secondary_indexes(tx) {
+        if !using_file_temp_store || tx.is_autocommit() {
+            return Err(err);
+        }
+        let _ = drop_secondary_indexes(tx);
+        tx.pragma_update(None, "threads", 0)?;
+        tx.pragma_update(None, "temp_store", "MEMORY")?;
+        tx.pragma_update(None, "cache_size", bulk_cache)?;
+        create_secondary_indexes(tx)?;
+    } else if using_file_temp_store {
+        tx.pragma_update(None, "threads", 0)?;
+        tx.pragma_update(None, "temp_store", "MEMORY")?;
+        tx.pragma_update(None, "cache_size", bulk_cache)?;
+    }
+    create_bulk_load_triggers(tx)?;
     Ok(())
 }
 
@@ -1806,6 +2134,8 @@ fn verify_foreign_keys(tx: &Transaction<'_>) -> ArtifactWriteResult<()> {
 /// artifact is indistinguishable from one the incremental path wrote.
 fn end_bulk_load(connection: &Connection) -> rusqlite::Result<()> {
     connection.pragma_update(None, "threads", 0)?;
+    connection.pragma_update(None, "temp_store", "MEMORY")?;
+    connection.pragma_update(None, "cache_size", crate::memory::bulk_cache_size_kib())?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     connection.pragma_update(None, "locking_mode", "NORMAL")?;

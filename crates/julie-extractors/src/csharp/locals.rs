@@ -258,7 +258,16 @@ fn collect_pattern_bindings(
             }
         }
         "declaration_expression" => {
-            if let Some(name) = node
+            if let Some(designation) = find_child(node, "parenthesized_variable_designation") {
+                collect_pattern_bindings(
+                    base,
+                    return_types,
+                    designation,
+                    parent_id,
+                    out,
+                    depth + 1,
+                );
+            } else if let Some(name) = node
                 .child_by_field_name("name")
                 .or_else(|| find_child(node, "identifier"))
             {
@@ -287,7 +296,11 @@ fn collect_pattern_bindings(
                 out.push(symbol);
             }
         }
-        "tuple_pattern" | "tuple_expression" | "argument" | "parenthesized_expression" => {
+        "tuple_pattern"
+        | "tuple_expression"
+        | "parenthesized_variable_designation"
+        | "argument"
+        | "parenthesized_expression" => {
             let mut cursor = node.walk();
             for child in node.children(&mut cursor) {
                 collect_pattern_bindings(

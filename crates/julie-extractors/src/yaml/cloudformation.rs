@@ -10,7 +10,7 @@
 //! (`AWS::Region`) name nothing in the template and are skipped.
 
 use super::relationships::{pair_key, push_reference, scalar_list, scalar_value};
-use crate::base::{BaseExtractor, IdentifierKind, Relationship, Symbol};
+use crate::base::{BaseExtractor, ContainingSymbolIndex, IdentifierKind, Relationship, Symbol};
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
 use tree_sitter::{Node, Tree};
 
@@ -20,10 +20,16 @@ pub(super) fn extract_relationships(
     symbols: &[Symbol],
     relationships: &mut Vec<Relationship>,
 ) {
-    for (node, name) in reference_sites(base, tree, symbols) {
+    let sites = reference_sites(base, tree, symbols);
+    if sites.is_empty() {
+        return;
+    }
+    let containing_index = ContainingSymbolIndex::new(symbols, &base.file_path);
+    for (node, name) in sites {
         let (Some(target), Some(source)) = (
             template_entry(symbols, &name),
-            base.find_containing_symbol(&node, symbols)
+            containing_index
+                .find(node)
                 .map(|symbol| entry_for(symbols, symbol)),
         ) else {
             continue;
@@ -43,10 +49,12 @@ pub(super) fn extract_relationships(
 
 pub(super) fn extract_identifiers(base: &mut BaseExtractor, tree: &Tree, symbols: &[Symbol]) {
     let sites = reference_sites(base, tree, symbols);
+    if sites.is_empty() {
+        return;
+    }
+    let containing_index = ContainingSymbolIndex::new(symbols, &base.file_path);
     for (node, name) in sites {
-        let containing = base
-            .find_containing_symbol(&node, symbols)
-            .map(|symbol| symbol.id.clone());
+        let containing = containing_index.find(node).map(|symbol| symbol.id.clone());
         let target = template_entry(symbols, &name).map(|symbol| symbol.id.clone());
         base.create_identifier(&node, name, IdentifierKind::VariableRef, containing);
         if let Some(last) = base.identifiers.last_mut() {

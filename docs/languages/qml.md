@@ -233,12 +233,9 @@ The QML-specific findings were:
 
 - `tree-sitter-qmldir` is current: pinned and locked at
   `c57e00865a1a6f1cca83340d6dad91f13df55479`, matching the remote head.
-- `tree-sitter-qmljs` is marked drift: pinned and locked at
-  `606a66b96a13ef30ed5c7ec7e5adc20a9a40157a`; the report observed remote
-  head `de96ed62abded51fcdfcbeaaa120e0dd0d20c697`.
-- The shared `tree-sitter` runtime is also marked drift at locked `0.26.11`
-  versus latest stable `0.26.13`; this is a repository-wide freshness finding,
-  not an unrecorded QML dependency change.
+- `tree-sitter-qmljs` is current: resolved from crates.io at `0.3.1`.
+- The shared `tree-sitter` runtime is locked at `0.26.11`; runtime upgrades are
+  tracked repository-wide rather than as per-language dependency changes.
 
 ## Real-world evidence
 

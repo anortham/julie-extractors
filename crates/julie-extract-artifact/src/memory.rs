@@ -7,8 +7,8 @@
 //! raising it to 8 GiB alone cut the cold scan from 76.3 to 47.0 minutes.
 //!
 //! The workspace forbids `unsafe`, so the probe uses safe primitives only:
-//! procfs on Linux and a subprocess on macOS/Windows, cached per process so
-//! the cost is paid once, not per opened writer.
+//! procfs on Linux, `sysctl` on macOS, and `sysinfo` (`GlobalMemoryStatusEx`)
+//! on Windows, cached per process so the cost is paid once, not per opened writer.
 
 use std::sync::OnceLock;
 
@@ -71,19 +71,11 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     pub(super) fn total_memory_bytes() -> Option<u64> {
-        let output = std::process::Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory",
-            ])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let bytes: u64 = String::from_utf8(output.stdout).ok()?.trim().parse().ok()?;
+        use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+        let system = System::new_with_specifics(
+            RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
+        );
+        let bytes = system.total_memory();
         (bytes > 0).then_some(bytes)
     }
 }

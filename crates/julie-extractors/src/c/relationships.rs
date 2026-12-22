@@ -4,8 +4,8 @@
 //! and header file imports.
 
 use crate::base::{
-    BaseExtractor, LocalTargetResolution, Relationship, RelationshipKind, ScopedSymbolIndex,
-    Symbol, SymbolKind, UnresolvedTarget,
+    BaseExtractor, ContainingSymbolIndex, LocalTargetResolution, Relationship, RelationshipKind,
+    ScopedSymbolIndex, Symbol, SymbolKind, UnresolvedTarget,
 };
 use crate::c::CExtractor;
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
@@ -21,7 +21,16 @@ pub(super) fn extract_relationships_from_node(
     relationships: &mut Vec<Relationship>,
 ) {
     let scoped_index = ScopedSymbolIndex::new(symbols);
-    walk_relationships(extractor, node, symbols, &scoped_index, relationships, 0);
+    let containing_index = ContainingSymbolIndex::new(symbols, &extractor.base.file_path);
+    walk_relationships(
+        extractor,
+        node,
+        symbols,
+        &scoped_index,
+        &containing_index,
+        relationships,
+        0,
+    );
 }
 
 fn walk_relationships(
@@ -29,6 +38,7 @@ fn walk_relationships(
     node: tree_sitter::Node,
     symbols: &[Symbol],
     scoped_index: &ScopedSymbolIndex<'_>,
+    containing_index: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
     depth: u32,
 ) {
@@ -46,8 +56,8 @@ fn walk_relationships(
                     extractor,
                     node,
                     function_node,
-                    symbols,
                     scoped_index,
+                    containing_index,
                     relationships,
                 );
             }
@@ -58,8 +68,8 @@ fn walk_relationships(
                     extractor,
                     node,
                     callee,
-                    symbols,
                     scoped_index,
+                    containing_index,
                     relationships,
                 );
             }
@@ -68,7 +78,14 @@ fn walk_relationships(
             relationships.extend(include_relationship(&extractor.base, node));
         }
         "type_identifier" if !super::test_calls::is_check_macro_token(&extractor.base, node) => {
-            extract_type_use_relationship(extractor, node, symbols, scoped_index, relationships);
+            extract_type_use_relationship(
+                extractor,
+                node,
+                symbols,
+                scoped_index,
+                containing_index,
+                relationships,
+            );
         }
         _ => {}
     }
@@ -83,6 +100,7 @@ fn walk_relationships(
             child,
             symbols,
             scoped_index,
+            containing_index,
             relationships,
             child_depth,
         );
@@ -94,8 +112,8 @@ fn extract_function_call_relationships(
     extractor: &mut CExtractor,
     node: tree_sitter::Node,
     function_node: tree_sitter::Node,
-    symbols: &[Symbol],
     scoped_index: &ScopedSymbolIndex<'_>,
+    containing_index: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     let target_token = helpers::callee_token(function_node);
@@ -105,7 +123,7 @@ fn extract_function_call_relationships(
     else {
         return;
     };
-    let Some(containing_symbol) = find_containing_symbol(extractor, node, symbols) else {
+    let Some(containing_symbol) = containing_index.find(node) else {
         return;
     };
     let containing_symbol_id = containing_symbol.id.clone();
@@ -197,6 +215,7 @@ fn extract_type_use_relationship(
     node: tree_sitter::Node,
     symbols: &[Symbol],
     scoped_index: &ScopedSymbolIndex<'_>,
+    containing_index: &ContainingSymbolIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     if helpers::is_type_declaration_name(node)
@@ -207,7 +226,7 @@ fn extract_type_use_relationship(
     }
 
     let type_name = extractor.get_base_mut().get_node_text(&node);
-    let Some(source_symbol) = source_symbol_for_type_use(extractor, node, symbols) else {
+    let Some(source_symbol) = source_symbol_for_type_use(node, symbols, containing_index) else {
         return;
     };
     let source_symbol_id = source_symbol.id.clone();
@@ -273,23 +292,12 @@ pub(crate) fn include_relationship(
     })
 }
 
-/// Find the symbol that contains this node
-fn find_containing_symbol<'a>(
-    extractor: &CExtractor,
-    node: tree_sitter::Node,
-    symbols: &'a [Symbol],
-) -> Option<&'a Symbol> {
-    // Reuse the shared BaseExtractor containment logic so we correctly match
-    // call expressions with their enclosing function definition (standard approach).
-    extractor.base.find_containing_symbol(&node, symbols)
-}
-
 fn source_symbol_for_type_use<'a>(
-    extractor: &CExtractor,
     node: tree_sitter::Node,
     symbols: &'a [Symbol],
+    containing_index: &ContainingSymbolIndex<'a>,
 ) -> Option<&'a Symbol> {
-    let containing = extractor.base.find_containing_symbol(&node, symbols)?;
+    let containing = containing_index.find(node)?;
     if matches!(containing.kind, SymbolKind::Field | SymbolKind::Property)
         && let Some(parent_id) = containing.parent_id.as_deref()
         && let Some(parent) = symbols.iter().find(|symbol| symbol.id == parent_id)

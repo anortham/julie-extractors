@@ -77,50 +77,117 @@ fn php_closure_body<'tree>(node: &Node<'tree>) -> Option<Node<'tree>> {
 
 pub(crate) fn body_hash(content: &str, span: BodySpan, language: &str) -> Option<String> {
     let source = content.get(span.start_byte as usize..span.end_byte as usize)?;
-    let tokens = normalized_body_tokens(source, comment_syntax(language));
-    let input = tokens.join("\u{1f}");
-    Some(format!("{:x}", md5::compute(input.as_bytes())))
-}
+    let comments = comment_syntax(language);
+    let mut ctx = md5::Context::new();
+    let bytes = source.as_bytes();
+    let mut index = 0usize;
+    let mut first_token = true;
 
-fn normalized_body_tokens(source: &str, comments: CommentSyntax) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let chars: Vec<char> = source.chars().collect();
-    let mut index = 0;
-
-    while index < chars.len() {
-        let ch = chars[index];
-        if ch.is_whitespace() {
+    while index < bytes.len() {
+        let b = bytes[index];
+        if b < 0x80 {
+            if b.is_ascii_whitespace() || b == 0x0b {
+                index += 1;
+                continue;
+            }
+            if let Some(next_index) = comment_end_str(source, index, comments) {
+                index = next_index;
+                continue;
+            }
+            if matches!(b, b'"' | b'\'' | b'`') {
+                let end = quoted_token_end(source, index, b);
+                if !first_token {
+                    ctx.consume(b"\x1f");
+                }
+                ctx.consume(&bytes[index..end]);
+                first_token = false;
+                index = end;
+                continue;
+            }
+            if b == b'_' || b.is_ascii_alphanumeric() {
+                let start = index;
+                index += 1;
+                while index < bytes.len() {
+                    let nb = bytes[index];
+                    if nb < 0x80 {
+                        if nb == b'_' || nb.is_ascii_alphanumeric() {
+                            index += 1;
+                        } else {
+                            break;
+                        }
+                    } else {
+                        let Some(ch) = source[index..].chars().next() else {
+                            break;
+                        };
+                        if is_word_char(ch) {
+                            index += ch.len_utf8();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                if !first_token {
+                    ctx.consume(b"\x1f");
+                }
+                ctx.consume(&bytes[start..index]);
+                first_token = false;
+                continue;
+            }
+            if !first_token {
+                ctx.consume(b"\x1f");
+            }
+            ctx.consume(&bytes[index..index + 1]);
+            first_token = false;
             index += 1;
             continue;
         }
 
-        if let Some(next_index) = comment_end(&chars, index, comments) {
-            index = next_index;
+        let Some(ch) = source[index..].chars().next() else {
+            break;
+        };
+        let ch_len = ch.len_utf8();
+        if ch.is_whitespace() {
+            index += ch_len;
             continue;
         }
-
-        if ch == '"' || ch == '\'' || ch == '`' {
-            let (token, next_index) = quoted_token(&chars, index, ch);
-            tokens.push(token);
-            index = next_index;
-            continue;
-        }
-
         if is_word_char(ch) {
             let start = index;
-            index += 1;
-            while index < chars.len() && is_word_char(chars[index]) {
-                index += 1;
+            index += ch_len;
+            while index < bytes.len() {
+                let nb = bytes[index];
+                if nb < 0x80 {
+                    if nb == b'_' || nb.is_ascii_alphanumeric() {
+                        index += 1;
+                    } else {
+                        break;
+                    }
+                } else {
+                    let Some(next_ch) = source[index..].chars().next() else {
+                        break;
+                    };
+                    if is_word_char(next_ch) {
+                        index += next_ch.len_utf8();
+                    } else {
+                        break;
+                    }
+                }
             }
-            tokens.push(chars[start..index].iter().collect());
+            if !first_token {
+                ctx.consume(b"\x1f");
+            }
+            ctx.consume(&bytes[start..index]);
+            first_token = false;
             continue;
         }
-
-        tokens.push(ch.to_string());
-        index += 1;
+        if !first_token {
+            ctx.consume(b"\x1f");
+        }
+        ctx.consume(&bytes[index..index + ch_len]);
+        first_token = false;
+        index += ch_len;
     }
 
-    tokens
+    Some(super::types::md5_digest_hex(ctx.compute()))
 }
 
 #[derive(Clone, Copy)]
@@ -193,110 +260,108 @@ fn comment_syntax(language: &str) -> CommentSyntax {
     }
 }
 
-fn comment_end(chars: &[char], index: usize, comments: CommentSyntax) -> Option<usize> {
-    for (start, end) in comments.block {
-        if starts_with(chars, index, start) {
-            let mut next = index + start.chars().count();
-            while next < chars.len() {
-                if starts_with(chars, next, end) {
-                    return Some(next + end.chars().count());
-                }
-                next += 1;
-            }
-            return Some(chars.len());
+fn comment_end_str(source: &str, index: usize, comments: CommentSyntax) -> Option<usize> {
+    let rest = &source[index..];
+    for &(start, end) in comments.block {
+        if rest.starts_with(start) {
+            let body_start = index + start.len();
+            return Some(match source[body_start..].find(end) {
+                Some(offset) => body_start + offset + end.len(),
+                None => source.len(),
+            });
         }
     }
 
     if comments.vbnet_rem {
-        if let Some(next) = vbnet_rem_comment_end(chars, index) {
+        if let Some(next) = vbnet_rem_comment_end_str(source, index) {
             return Some(next);
         }
-        if let Some(next) = vbnet_colon_comment_end(chars, index) {
+        if let Some(next) = vbnet_colon_comment_end_str(source, index) {
             return Some(next);
         }
     }
 
-    for start in comments.line {
-        if starts_with(chars, index, start) {
-            return Some(line_end(chars, index + start.chars().count()));
+    for &start in comments.line {
+        if rest.starts_with(start) {
+            return Some(line_end_str(source, index + start.len()));
         }
     }
 
     None
 }
 
-fn vbnet_colon_comment_end(chars: &[char], index: usize) -> Option<usize> {
-    if chars.get(index).copied() != Some(':') {
+fn vbnet_colon_comment_end_str(source: &str, index: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    if bytes.get(index).copied() != Some(b':') {
         return None;
     }
 
     let mut next = index + 1;
-    while next < chars.len() && matches!(chars[next], ' ' | '\t') {
+    while next < bytes.len() && matches!(bytes[next], b' ' | b'\t') {
         next += 1;
     }
 
-    if starts_with(chars, next, "'") || starts_vbnet_rem_comment(chars, next) {
-        return Some(line_end(chars, next));
+    if bytes.get(next).copied() == Some(b'\'') || starts_vbnet_rem_comment_str(source, next) {
+        return Some(line_end_str(source, next));
     }
     None
 }
 
-fn vbnet_rem_comment_end(chars: &[char], index: usize) -> Option<usize> {
-    starts_vbnet_rem_comment(chars, index).then(|| line_end(chars, index + 3))
+fn vbnet_rem_comment_end_str(source: &str, index: usize) -> Option<usize> {
+    starts_vbnet_rem_comment_str(source, index).then(|| line_end_str(source, index + 3))
 }
 
-fn starts_vbnet_rem_comment(chars: &[char], index: usize) -> bool {
-    let Some(candidate) = chars.get(index..index + 3) else {
+fn starts_vbnet_rem_comment_str(source: &str, index: usize) -> bool {
+    let bytes = source.as_bytes();
+    let Some(candidate) = bytes.get(index..index + 3) else {
         return false;
     };
-    if !candidate
-        .iter()
-        .copied()
-        .zip(['R', 'E', 'M'])
-        .all(|(actual, expected)| actual.eq_ignore_ascii_case(&expected))
-    {
+    if !candidate.eq_ignore_ascii_case(b"rem") {
         return false;
     }
 
-    chars.get(index + 3).is_none_or(|next| !is_word_char(*next))
+    source[index + 3..]
+        .chars()
+        .next()
+        .is_none_or(|next| !is_word_char(next))
 }
 
-fn line_end(chars: &[char], mut index: usize) -> usize {
-    while index < chars.len() && chars[index] != '\n' && chars[index] != '\r' {
+fn line_end_str(source: &str, mut index: usize) -> usize {
+    let bytes = source.as_bytes();
+    while index < bytes.len() && bytes[index] != b'\n' && bytes[index] != b'\r' {
         index += 1;
     }
     index
 }
 
-fn starts_with(chars: &[char], index: usize, pattern: &str) -> bool {
-    let pattern_len = pattern.chars().count();
-    chars
-        .get(index..index + pattern_len)
-        .is_some_and(|candidate| candidate.iter().copied().eq(pattern.chars()))
-}
-
-fn quoted_token(chars: &[char], start: usize, quote: char) -> (String, usize) {
+fn quoted_token_end(source: &str, start: usize, quote: u8) -> usize {
+    let bytes = source.as_bytes();
     let mut index = start + 1;
     let mut escaped = false;
 
-    while index < chars.len() {
-        let ch = chars[index];
-        index += 1;
-
-        if escaped {
+    while index < bytes.len() {
+        let b = bytes[index];
+        if b < 0x80 {
+            index += 1;
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if b == b'\\' {
+                escaped = true;
+                continue;
+            }
+            if b == quote {
+                break;
+            }
+        } else {
+            let ch_len = source[index..].chars().next().map_or(1, char::len_utf8);
+            index += ch_len;
             escaped = false;
-            continue;
-        }
-        if ch == '\\' {
-            escaped = true;
-            continue;
-        }
-        if ch == quote {
-            break;
         }
     }
 
-    (chars[start..index].iter().collect(), index)
+    index
 }
 
 fn is_word_char(ch: char) -> bool {
@@ -377,14 +442,20 @@ fn parenthesized_body_span(
     span_for_relative_range(content, line_starts, declaration_span, open, close + 1)
 }
 
+fn find_ascii_case_insensitive(haystack: &str, needle_lower: &[u8]) -> Option<usize> {
+    haystack
+        .as_bytes()
+        .windows(needle_lower.len())
+        .position(|window| window.eq_ignore_ascii_case(needle_lower))
+}
+
 fn sql_as_body_span(
     content: &str,
     line_starts: &[usize],
     declaration_span: NormalizedSpan,
     source: &str,
 ) -> Option<BodySpan> {
-    let lower = source.to_ascii_lowercase();
-    let as_index = lower.find(" as ")?;
+    let as_index = find_ascii_case_insensitive(source, b" as ")?;
     let body_start = as_index + " as ".len();
     if body_start >= source.len() {
         return None;
@@ -404,11 +475,12 @@ fn keyword_body_span(
     declaration_span: NormalizedSpan,
     source: &str,
 ) -> Option<BodySpan> {
-    let lower = source.to_ascii_lowercase();
-    if !lower.contains(" end")
-        && !lower.ends_with("end")
-        && !lower.contains("end ")
-        && !lower.contains("end;")
+    let bytes = source.as_bytes();
+    let ends_with_end = bytes.len() >= 3 && bytes[bytes.len() - 3..].eq_ignore_ascii_case(b"end");
+    if !ends_with_end
+        && find_ascii_case_insensitive(source, b" end").is_none()
+        && find_ascii_case_insensitive(source, b"end ").is_none()
+        && find_ascii_case_insensitive(source, b"end;").is_none()
     {
         return None;
     }
@@ -444,4 +516,24 @@ fn span_for_relative_range(
         absolute_start,
         absolute_end,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn body_hash_treats_vertical_tab_as_whitespace() {
+        let with_space = "{ return 1; }";
+        let with_vtab = "{\x0breturn\x0b1;\x0b}";
+        let span_space = NormalizedSpan::from_content_range(with_space, 0, with_space.len())
+            .expect("space span");
+        let span_vtab =
+            NormalizedSpan::from_content_range(with_vtab, 0, with_vtab.len()).expect("vtab span");
+        assert_eq!(
+            body_hash(with_space, span_space, "c"),
+            body_hash(with_vtab, span_vtab, "c"),
+            "0x0B vertical tab must normalize identically to ASCII whitespace"
+        );
+    }
 }

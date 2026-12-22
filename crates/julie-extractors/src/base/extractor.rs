@@ -4,10 +4,35 @@
 // Contains the BaseExtractor struct and all its methods
 
 use md5;
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::{Arc, OnceLock};
 use tracing::debug;
 use tree_sitter::Node;
+
+#[derive(Default)]
+pub(super) struct FastSpanHasher(u64);
+
+impl Hasher for FastSpanHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.0 = (self.0.rotate_left(5) ^ u64::from(byte)).wrapping_mul(0x517cc1b727220a95);
+        }
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.0 = (self.0.rotate_left(5) ^ u64::from(i)).wrapping_mul(0x517cc1b727220a95);
+    }
+}
+
+pub(super) type FastSpanSet = HashSet<(u32, u32), BuildHasherDefault<FastSpanHasher>>;
 
 use super::body::BodySpan;
 use super::relationship_resolution::StructuredPendingRelationship;
@@ -24,7 +49,9 @@ pub struct BaseExtractor {
     pub file_path: String,
     /// Source text. Set once at construction. Do NOT mutate after `new()`.
     /// Build a fresh extractor per file instead (the production pattern).
-    pub content: String,
+    /// Stored behind `Arc<String>` so `.content.clone()` across extractors and
+    /// `SyntaxBodyHashIndex` share the buffer with zero byte copies.
+    pub content: Arc<String>,
     line_starts: Vec<usize>,
     body_hashes: OnceLock<super::syntax_body_hash::SyntaxBodyHashIndex>,
     pub relationships: Vec<Relationship>,
@@ -32,6 +59,7 @@ pub struct BaseExtractor {
     pub structured_pending_relationships: Vec<StructuredPendingRelationship>,
     pub type_info: HashMap<String, TypeInfo>,
     pub identifiers: Vec<Identifier>, // NEW: Reference extraction for LSP-quality tools
+    pub(super) identifier_spans: FastSpanSet,
     /// Ordered/nested generic type arguments captured at use sites, keyed to the
     /// use-site identifier by id. Populated by language readers via
     /// `record_type_arguments`; flattened into the `type_arguments` table.
@@ -71,7 +99,7 @@ impl BaseExtractor {
         Self {
             language,
             file_path: relative_unix_path, // Phase 2: Store relative Unix-style path
-            content,
+            content: Arc::new(content),
             line_starts,
             body_hashes: OnceLock::new(),
             relationships: Vec::new(),
@@ -79,6 +107,7 @@ impl BaseExtractor {
             structured_pending_relationships: Vec::new(),
             type_info: HashMap::new(),
             identifiers: Vec::new(), // NEW: Initialize empty identifier list
+            identifier_spans: FastSpanSet::default(),
             type_argument_usages: Vec::new(),
             literals: Vec::new(),
             body_span_rule: None,
@@ -103,13 +132,19 @@ impl BaseExtractor {
             } else {
                 super::body_hash_syntax::collect_hash_syntax(root, &self.content, &self.language)
             };
-            super::syntax_body_hash::SyntaxBodyHashIndex::new(self.content.as_str(), syntax)
+            super::syntax_body_hash::SyntaxBodyHashIndex::from_arc(
+                Arc::clone(&self.content),
+                syntax,
+            )
         });
     }
 
     pub(crate) fn init_body_hash_syntax(&self, syntax: super::syntax_body_hash::HashSyntax) {
         self.body_hashes.get_or_init(|| {
-            super::syntax_body_hash::SyntaxBodyHashIndex::new(self.content.as_str(), syntax)
+            super::syntax_body_hash::SyntaxBodyHashIndex::from_arc(
+                Arc::clone(&self.content),
+                syntax,
+            )
         });
     }
 
@@ -451,7 +486,20 @@ impl BaseExtractor {
                 {
                     break;
                 }
-                comments.push(self.get_node_text(&sibling));
+                let text = self.get_node_text(&sibling);
+                let text = if self.language == "csharp" && sibling.kind() == "documentation_comment"
+                {
+                    // tree-sitter-c-sharp 0.25+ groups consecutive `///` lines into one
+                    // `documentation_comment` node including its trailing newline and
+                    // continuation-line indentation. Normalize to line-per-`///` text.
+                    text.lines()
+                        .map(str::trim_start)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    text
+                };
+                comments.push(text);
                 current = sibling.prev_named_sibling();
             } else {
                 break;
@@ -543,7 +591,7 @@ pub(crate) fn select_doc_comment_block(
     None
 }
 
-fn content_line_starts(content: &str) -> Vec<usize> {
+pub(crate) fn content_line_starts(content: &str) -> Vec<usize> {
     let mut starts = vec![0];
     for (index, byte) in content.as_bytes().iter().enumerate() {
         if *byte == b'\n' {

@@ -23,7 +23,7 @@ use julie_extractors::{
     ComplexityMetric, ExtractionLevel, ExtractionResults, Literal, NormalizedSpan,
     ParseDiagnosticKind, PendingRelationship, SourceRegion, StructuralFact,
     StructuredPendingRelationship, TypeArgument, TypeArgumentUsage, TypeInfo,
-    extract_canonical_for_language_at,
+    extract_canonical_for_language_at, extract_canonical_with_language_at,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -350,18 +350,34 @@ pub(crate) fn extract_artifact_file_from_snapshot_at(
         !target.root_relative_path.contains('\\'),
         "target root_relative_path must use forward slashes"
     );
-    let mut results = catch_extraction_panic(target, &snapshot, || {
-        extract_canonical_for_language_at(
-            &language,
-            &target.root_relative_path,
-            &snapshot.content,
-            root,
-            level,
-        )
-    })?;
+    let is_c_or_cpp_header = Path::new(&target.root_relative_path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("h"));
+    let (resolved_language, mut results) = if is_c_or_cpp_header {
+        let (detected, results) = catch_extraction_panic(target, &snapshot, || {
+            extract_canonical_with_language_at(
+                &target.root_relative_path,
+                &snapshot.content,
+                root,
+                level,
+            )
+        })?;
+        (detected.to_string(), results)
+    } else {
+        let results = catch_extraction_panic(target, &snapshot, || {
+            extract_canonical_for_language_at(
+                &language,
+                &target.root_relative_path,
+                &snapshot.content,
+                root,
+                level,
+            )
+        })?;
+        (language, results)
+    };
     classify_literals_by_carrier(&mut results.literals);
 
-    map_results(target, language, indexed_at, &snapshot, results)
+    map_results(target, resolved_language, indexed_at, &snapshot, results)
 }
 
 /// Build the `Extract`-kind error for a file, carrying the snapshot's hash/byte
@@ -384,13 +400,13 @@ fn extract_error(
 /// Run a single file's extraction, converting both a returned error AND a panic
 /// into an `ExtractFileError`. A panic in any extractor (e.g. an unguarded byte
 /// slice) must degrade to one `FailedPreserved` row, never abort a whole-tree scan.
-fn catch_extraction_panic<F, E>(
+fn catch_extraction_panic<T, F, E>(
     target: &FileTarget,
     snapshot: &SourceSnapshot,
     extract: F,
-) -> Result<ExtractionResults, ExtractFileError>
+) -> Result<T, ExtractFileError>
 where
-    F: FnOnce() -> Result<ExtractionResults, E>,
+    F: FnOnce() -> Result<T, E>,
     E: std::fmt::Display,
 {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(extract)) {
@@ -492,20 +508,21 @@ pub(crate) fn unsupported_artifact_file(
     })
 }
 
-pub(crate) fn unchanged_artifact_file(
+pub(crate) fn unchanged_artifact_file_from_identity(
     target: &FileTarget,
     language: String,
     indexed_at: String,
-    snapshot: &SourceSnapshot,
+    content_hash: String,
+    content_bytes: i64,
 ) -> ArtifactFile {
     let path = target.root_relative_path.clone();
     ArtifactFile {
         file_id: stable_id("file", [&path]),
         path,
         language,
-        content_hash: snapshot.content_hash.clone(),
-        content_bytes: snapshot.content_bytes,
-        line_count: snapshot.line_count,
+        content_hash,
+        content_bytes,
+        line_count: None,
         indexed_at,
         status: FileStatus::Indexed,
         metadata_json: None,

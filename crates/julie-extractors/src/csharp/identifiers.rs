@@ -149,11 +149,20 @@ fn extract_identifier_from_node(
         "member_binding_expression" => {
             if let Some(name_node) = node.child_by_field_name("name") {
                 let name = base.get_node_text(&name_node);
-                let kind = if node
-                    .parent()
-                    .and_then(|parent| parent.parent())
-                    .is_some_and(|grandparent| grandparent.kind() == "invocation_expression")
-                {
+                // In tree-sitter-c-sharp 0.25+, `a?.M()` puts `invocation_expression`
+                // directly over `member_binding_expression` (`function` field); older
+                // layouts wrapped `member_binding_expression` inside
+                // `conditional_access_expression` under `invocation_expression`.
+                let is_call = node.parent().is_some_and(|parent| {
+                    (parent.kind() == "invocation_expression"
+                        && parent.child_by_field_name("function").map(|f| f.id())
+                            == Some(node.id()))
+                        || (parent.kind() == "conditional_access_expression"
+                            && parent
+                                .parent()
+                                .is_some_and(|gp| gp.kind() == "invocation_expression"))
+                });
+                let kind = if is_call {
                     IdentifierKind::Call
                 } else {
                     IdentifierKind::MemberAccess
@@ -844,7 +853,7 @@ fn record_argument_literals(
 fn csharp_carrier(base: &BaseExtractor, function: Node) -> Option<String> {
     let text = match function.kind() {
         "identifier" | "generic_name" => base.get_node_text(&function),
-        "member_access_expression" => function
+        "member_access_expression" | "member_binding_expression" => function
             .child_by_field_name("name")
             .map(|n| base.get_node_text(&n))?,
         _ => base.get_node_text(&function),

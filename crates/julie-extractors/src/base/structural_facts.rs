@@ -103,6 +103,18 @@ const FSHARP_PATTERNS: &[StructuralPattern] = &[StructuralPattern {
     query_family: "metadata",
 }];
 
+fn might_contain_structural_pattern(language: &str, content: &str) -> bool {
+    match language {
+        "rust" => content.contains("unsafe"),
+        "go" => content.contains("go") || content.contains("defer"),
+        "python" => content.contains('@'),
+        "javascript" | "jsx" | "typescript" | "tsx" => content.contains("await"),
+        "c" | "cpp" => content.contains("define"),
+        "fsharp" => content.contains("[<"),
+        _ => true,
+    }
+}
+
 pub fn collect_structural_facts(
     language: &str,
     tree: &Tree,
@@ -111,7 +123,7 @@ pub fn collect_structural_facts(
     symbols: &[Symbol],
 ) -> Vec<StructuralFact> {
     let patterns = patterns_for_language(language);
-    if patterns.is_empty() {
+    if patterns.is_empty() || !might_contain_structural_pattern(language, content) {
         return Vec::new();
     }
 

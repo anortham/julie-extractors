@@ -142,16 +142,20 @@ impl TomlExtractor {
         let span = self
             .base
             .span_for_byte_range(node.start_byte(), table_end_byte(node))?;
-        let mut symbol =
-            self.base
-                .create_symbol_from_span(&node, span, table_name, SymbolKind::Module, options);
         let body_span = match (pairs.first(), pairs.last()) {
             (Some(first), Some(last)) => self
                 .base
                 .span_for_byte_range(first.start_byte(), last.end_byte()),
             _ => None,
         };
-        self.base.set_body_span(&mut symbol, body_span);
+        let symbol = self.base.create_symbol_from_span_with_body_span(
+            &node,
+            span,
+            table_name,
+            SymbolKind::Module,
+            options,
+            body_span,
+        );
 
         Some(symbol)
     }
@@ -209,11 +213,13 @@ impl TomlExtractor {
             ..Default::default()
         };
 
-        let mut symbol =
-            self.base
-                .create_symbol(&node, key_name.clone(), SymbolKind::Property, options);
-        self.base
-            .set_body_span(&mut symbol, Some(NormalizedSpan::from_node(&value_node)));
+        let symbol = self.base.create_symbol_with_body_span(
+            &node,
+            key_name.clone(),
+            SymbolKind::Property,
+            options,
+            Some(NormalizedSpan::from_node(&value_node)),
+        );
 
         if let Some(literal_text) = decoded_string.filter(|value| !value.is_empty()) {
             let carrier = self.config_keys.carrier(symbols, parent_id, &key_name);

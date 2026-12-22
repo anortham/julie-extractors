@@ -1,12 +1,219 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 
 use crate::model::{
     ArtifactCapabilitySnapshot, ArtifactLanguageCapabilityFixtureRow,
     ArtifactLanguageCapabilityGapRow, ArtifactLanguageCapabilityRow, ArtifactParserInventoryRow,
 };
 use crate::reports::RowDomainCounts;
+
+/// Returns `true` when the four capability tables in `conn` already match
+/// `snapshot` row-for-row, allowing read-only no-change fast paths to skip
+/// opening a write transaction while still repairing any drifted rows.
+pub fn capability_snapshot_matches(
+    conn: &Connection,
+    snapshot: &ArtifactCapabilitySnapshot,
+) -> rusqlite::Result<bool> {
+    {
+        let mut expected = HashMap::with_capacity(snapshot.parser_inventory.len());
+        for row in &snapshot.parser_inventory {
+            let metadata_json = row.metadata.as_ref().map(json_string).transpose()?;
+            expected.insert(
+                (row.language.as_str(), row.parser_package.as_str()),
+                (
+                    row.parser_version.as_deref(),
+                    row.grammar_version.as_deref(),
+                    row.source.as_deref(),
+                    metadata_json,
+                ),
+            );
+        }
+        let mut stmt = conn.prepare(
+            "SELECT language, parser_package, parser_version, grammar_version, source, metadata_json
+             FROM parser_inventory",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut count = 0usize;
+        while let Some(row) = rows.next()? {
+            let lang: String = row.get(0)?;
+            let pkg: String = row.get(1)?;
+            let Some(exp) = expected.get(&(lang.as_str(), pkg.as_str())) else {
+                return Ok(false);
+            };
+            let pv: Option<String> = row.get(2)?;
+            let gv: Option<String> = row.get(3)?;
+            let src: Option<String> = row.get(4)?;
+            let meta: Option<String> = row.get(5)?;
+            if pv.as_deref() != exp.0
+                || gv.as_deref() != exp.1
+                || src.as_deref() != exp.2
+                || meta != exp.3
+            {
+                return Ok(false);
+            }
+            count += 1;
+        }
+        if count != expected.len() {
+            return Ok(false);
+        }
+    }
+
+    {
+        let mut expected = HashMap::with_capacity(snapshot.languages.len());
+        for row in &snapshot.languages {
+            let ext_json = json_string(&row.extensions)?;
+            let kind_json = json_string(&row.kind_coverage)?;
+            expected.insert(
+                row.language.as_str(),
+                (
+                    row.parser_package.as_str(),
+                    ext_json,
+                    row.dependency_status.as_str(),
+                    bool_int(row.target_capabilities.symbols),
+                    bool_int(row.target_capabilities.relationships),
+                    bool_int(row.target_capabilities.pending_relationships),
+                    bool_int(row.target_capabilities.identifiers),
+                    bool_int(row.target_capabilities.types),
+                    bool_int(row.actual_capabilities.symbols),
+                    bool_int(row.actual_capabilities.relationships),
+                    bool_int(row.actual_capabilities.pending_relationships),
+                    bool_int(row.actual_capabilities.identifiers),
+                    bool_int(row.actual_capabilities.types),
+                    kind_json,
+                ),
+            );
+        }
+        let mut stmt = conn.prepare(
+            "SELECT language, parser_package, extensions_json, dependency_status,
+                    target_symbols, target_relationships, target_pending_relationships,
+                    target_identifiers, target_types, actual_symbols, actual_relationships,
+                    actual_pending_relationships, actual_identifiers, actual_types,
+                    kind_coverage_json
+             FROM language_capabilities",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut count = 0usize;
+        while let Some(row) = rows.next()? {
+            let lang: String = row.get(0)?;
+            let Some(exp) = expected.get(lang.as_str()) else {
+                return Ok(false);
+            };
+            let pkg: String = row.get(1)?;
+            let ext: String = row.get(2)?;
+            let dep: String = row.get(3)?;
+            let kind: String = row.get(14)?;
+            if pkg != exp.0
+                || ext != exp.1
+                || dep != exp.2
+                || row.get::<_, i64>(4)? != exp.3
+                || row.get::<_, i64>(5)? != exp.4
+                || row.get::<_, i64>(6)? != exp.5
+                || row.get::<_, i64>(7)? != exp.6
+                || row.get::<_, i64>(8)? != exp.7
+                || row.get::<_, i64>(9)? != exp.8
+                || row.get::<_, i64>(10)? != exp.9
+                || row.get::<_, i64>(11)? != exp.10
+                || row.get::<_, i64>(12)? != exp.11
+                || row.get::<_, i64>(13)? != exp.12
+                || kind != exp.13
+            {
+                return Ok(false);
+            }
+            count += 1;
+        }
+        if count != expected.len() {
+            return Ok(false);
+        }
+    }
+
+    {
+        let mut expected = HashMap::new();
+        for row in &snapshot.languages {
+            for f in &row.fixtures {
+                expected.insert(
+                    (row.language.as_str(), f.fixture_name.as_str()),
+                    (f.source_path.as_str(), f.expected_path.as_str()),
+                );
+            }
+        }
+        let mut stmt = conn.prepare(
+            "SELECT language, fixture_name, source_path, expected_path
+             FROM language_capability_fixtures",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut count = 0usize;
+        while let Some(row) = rows.next()? {
+            let lang: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let Some(exp) = expected.get(&(lang.as_str(), name.as_str())) else {
+                return Ok(false);
+            };
+            let sp: String = row.get(2)?;
+            let ep: String = row.get(3)?;
+            if sp != exp.0 || ep != exp.1 {
+                return Ok(false);
+            }
+            count += 1;
+        }
+        if count != expected.len() {
+            return Ok(false);
+        }
+    }
+
+    {
+        let mut expected = HashMap::new();
+        for row in &snapshot.languages {
+            for g in &row.gaps {
+                let ev_json = json_string(&g.evidence)?;
+                expected.insert(
+                    g.gap_id.as_str(),
+                    (
+                        row.language.as_str(),
+                        g.capability.as_str(),
+                        g.status.as_str(),
+                        g.reason.as_str(),
+                        g.required_closure.as_str(),
+                        ev_json,
+                    ),
+                );
+            }
+        }
+        let mut stmt = conn.prepare(
+            "SELECT gap_id, language, capability, status, reason, required_closure, evidence_json
+             FROM language_capability_gaps",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut count = 0usize;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let Some(exp) = expected.get(id.as_str()) else {
+                return Ok(false);
+            };
+            let lang: String = row.get(1)?;
+            let cap: String = row.get(2)?;
+            let status: String = row.get(3)?;
+            let reason: String = row.get(4)?;
+            let closure: String = row.get(5)?;
+            let ev: String = row.get(6)?;
+            if lang != exp.0
+                || cap != exp.1
+                || status != exp.2
+                || reason != exp.3
+                || closure != exp.4
+                || ev != exp.5
+            {
+                return Ok(false);
+            }
+            count += 1;
+        }
+        if count != expected.len() {
+            return Ok(false);
+        }
+    }
+
+    Ok(true)
+}
 
 fn load_parser_inventory_keys(tx: &Transaction<'_>) -> rusqlite::Result<HashSet<(String, String)>> {
     let mut statement = tx.prepare("SELECT language, parser_package FROM parser_inventory")?;

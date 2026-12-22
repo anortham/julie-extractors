@@ -84,6 +84,41 @@ artifacts and both dumps for inspection), `--max-diff-rows <n>`.
 In CI, the `Extractor Compatibility` job downloads the latest published release for
 `x86_64-unknown-linux-gnu` and runs the same command.
 
+## 3.15.0
+
+classification: compatible
+
+SQLite schema 9, report schema 3, extraction contract 4, and extraction
+identity epoch 10 are unchanged. No table or column shape changes.
+
+Extraction output and internal summary changes relative to 3.14.0:
+
+- **`tree-sitter-c-sharp` returns to published crates.io `0.25.0`**:
+  - `file_scoped_namespace_declaration` now spans through the end of the file
+    rather than ending at the `;` token, so top-level comments inside a
+    file-scoped namespace now record that namespace as `containing_symbol_id`.
+  - Consecutive `///` XML documentation comment lines parse as one
+    `documentation_comment` node and emit a single contiguous `doc_comment`
+    `source_regions` row covering the block (symbol `doc_comment` text is
+    unchanged).
+  - Null-conditional call literal carriers strip the receiver
+    (`logger?.LogInformation("saved")` emits carrier `"LogInformation"` instead
+    of `"logger?.LogInformation"`), matching regular member calls.
+  - Upstream `0.25.0` fixes C# 14 `#:` file-based directives, `@$`/`$@`
+    interpolated verbatim strings, and multiplication expressions in `unsafe`
+    argument lists.
+- **`tree-sitter-razor` updates to `446857a23ffe6593d57a544827f4c9e36a19a16c`**:
+  merges upstream `d4664e4`, adds parsing for markup inside C# switches, Razor
+  case patterns, and conditional templates, and restricts implicit expressions
+  to forms accepted by the Razor compiler.
+- **`tree-sitter-qmljs` returns to published crates.io `0.3.1`**.
+- **Fresh scan `file_row_counts` parity**: fresh scans now write zero-count
+  rows in `file_row_counts` for `unsupported` files, matching `scan --force`.
+  `counts.totals` and all 14 fact tables are unaffected.
+- **Capability snapshot**: `csharp` and `qml` move from `git_pinned` to
+  `current` in `fixtures/extraction/capabilities.json`. Existing schema 9
+  artifacts can refresh with `julie-extract scan --root <project> --db <artifact.db> --force`.
+
 ## 3.14.0
 
 classification: incompatible

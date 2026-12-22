@@ -19,7 +19,7 @@ pub(super) fn collect_rust_benchmark_facts(
     content: &str,
     symbols: &[Symbol],
 ) -> Vec<StructuralFact> {
-    if language != "rust" {
+    if language != "rust" || (!content.contains("bench") && !content.contains("criterion")) {
         return Vec::new();
     }
     let function_symbols = symbols

@@ -551,19 +551,35 @@ fn collect_json_structural_facts(
     content: &str,
 ) -> Vec<StructuralFact> {
     let mut facts = Vec::new();
-    collect_json_node(tree.root_node(), file_path, content, &[], 0, &mut facts, 0);
-    let declares_schema = facts
-        .iter()
-        .any(|fact| fact.pattern_id == JSON_SCHEMA_PATTERN_ID);
-    collect_json_schema_definitions(
+    let mut path = Vec::new();
+    collect_json_node(
         tree.root_node(),
         file_path,
         content,
-        &[],
-        declares_schema,
+        &mut path,
+        0,
         &mut facts,
         0,
     );
+    if content.contains("$defs")
+        || content.contains("definitions")
+        || content.contains("schemas")
+        || content.contains("\\u")
+    {
+        let declares_schema = facts
+            .iter()
+            .any(|fact| fact.pattern_id == JSON_SCHEMA_PATTERN_ID);
+        path.clear();
+        collect_json_schema_definitions(
+            tree.root_node(),
+            file_path,
+            content,
+            &mut path,
+            declares_schema,
+            &mut facts,
+            0,
+        );
+    }
     facts
 }
 
@@ -574,7 +590,7 @@ fn collect_json_schema_definitions(
     node: Node<'_>,
     file_path: &str,
     content: &str,
-    path: &[String],
+    path: &mut Vec<String>,
     declares_schema: bool,
     facts: &mut Vec<StructuralFact>,
     depth: u32,
@@ -585,7 +601,7 @@ fn collect_json_schema_definitions(
     let Some(child_depth) = child_tree_depth(depth) else {
         return;
     };
-    let container = match path {
+    let container = match path.as_slice() {
         [.., last] if last == "$defs" => Some("$defs"),
         [only] if only == "definitions" => Some("definitions"),
         [.., last] if last == "definitions" && declares_schema => Some("definitions"),
@@ -596,7 +612,7 @@ fn collect_json_schema_definitions(
     };
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
-        let (child_path, value) = match child.kind() {
+        match child.kind() {
             "pair" => {
                 let (Some(key), Some(value)) =
                     (json_pair_key(content, child), json_pair_value(child))
@@ -610,11 +626,29 @@ fn collect_json_schema_definitions(
                         file_path, content, child, &key, container, path, value,
                     ));
                 }
-                let mut child_path = path.to_vec();
-                child_path.push(key);
-                (child_path, value)
+                path.push(key);
+                collect_json_schema_definitions(
+                    value,
+                    file_path,
+                    content,
+                    path,
+                    declares_schema,
+                    facts,
+                    child_depth,
+                );
+                path.pop();
             }
-            "object" | "document" => (path.to_vec(), child),
+            "object" | "document" => {
+                collect_json_schema_definitions(
+                    child,
+                    file_path,
+                    content,
+                    path,
+                    declares_schema,
+                    facts,
+                    child_depth,
+                );
+            }
             "array" => {
                 let mut element_cursor = child.walk();
                 for (index, element) in child
@@ -622,31 +656,21 @@ fn collect_json_schema_definitions(
                     .filter(|element| is_json_value_node_kind(element.kind()))
                     .enumerate()
                 {
-                    let mut element_path = path.to_vec();
-                    element_path.push(format!("[{index}]"));
+                    path.push(format!("[{index}]"));
                     collect_json_schema_definitions(
                         element,
                         file_path,
                         content,
-                        &element_path,
+                        path,
                         declares_schema,
                         facts,
                         child_depth,
                     );
+                    path.pop();
                 }
-                continue;
             }
-            _ => continue,
-        };
-        collect_json_schema_definitions(
-            value,
-            file_path,
-            content,
-            &child_path,
-            declares_schema,
-            facts,
-            child_depth,
-        );
+            _ => {}
+        }
     }
 }
 
@@ -717,7 +741,7 @@ fn collect_json_node(
     node: Node<'_>,
     file_path: &str,
     content: &str,
-    path: &[String],
+    path: &mut Vec<String>,
     depth: usize,
     facts: &mut Vec<StructuralFact>,
     traversal_depth: u32,
@@ -726,7 +750,8 @@ fn collect_json_node(
         return;
     }
 
-    match node.kind() {
+    let kind = node.kind();
+    match kind {
         "object" => {
             let mut metadata = base_metadata("data_structure");
             insert_string(&mut metadata, "path", &json_path(path));
@@ -762,12 +787,42 @@ fn collect_json_node(
             ));
         }
         "pair" => {
-            if let Some(fact) = json_property_fact(file_path, content, node, path, depth) {
-                facts.push(fact);
+            let key = json_pair_key(content, node);
+            let value_node = json_pair_value(node);
+            if let (Some(key_ref), Some(value_node)) = (key.as_deref(), value_node) {
+                facts.push(json_property_fact_from_parts(
+                    file_path, node, key_ref, value_node, path, depth,
+                ));
+                if let Some(fact) = json_schema_or_ref_fact_from_parts(
+                    file_path, content, node, key_ref, value_node, path,
+                ) {
+                    facts.push(fact);
+                }
             }
-            if let Some(fact) = json_schema_or_ref_fact(file_path, content, node, path) {
-                facts.push(fact);
+            let Some(child_traversal_depth) = child_tree_depth(traversal_depth) else {
+                return;
+            };
+            if let Some(value_node) = value_node {
+                let pushed = if let Some(key) = key {
+                    path.push(key);
+                    true
+                } else {
+                    false
+                };
+                collect_json_node(
+                    value_node,
+                    file_path,
+                    content,
+                    path,
+                    depth + 1,
+                    facts,
+                    child_traversal_depth,
+                );
+                if pushed {
+                    path.pop();
+                }
             }
+            return;
         }
         _ => {}
     }
@@ -775,42 +830,24 @@ fn collect_json_node(
     let Some(child_traversal_depth) = child_tree_depth(traversal_depth) else {
         return;
     };
-    if node.kind() == "pair" {
-        let key = json_pair_key(content, node);
-        let value_node = json_pair_value(node);
-        let mut child_path = path.to_vec();
-        if let Some(key) = key {
-            child_path.push(key);
-        }
-        if let Some(value_node) = value_node {
-            collect_json_node(
-                value_node,
-                file_path,
-                content,
-                &child_path,
-                depth + 1,
-                facts,
-                child_traversal_depth,
-            );
-        }
-    } else if node.kind() == "array" {
+    if kind == "array" {
         let mut cursor = node.walk();
         let mut index = 0usize;
         for child in node.children(&mut cursor) {
             if !is_json_value_node_kind(child.kind()) {
                 continue;
             }
-            let mut child_path = path.to_vec();
-            child_path.push(format!("[{index}]"));
+            path.push(format!("[{index}]"));
             collect_json_node(
                 child,
                 file_path,
                 content,
-                &child_path,
+                path,
                 depth + 1,
                 facts,
                 child_traversal_depth,
             );
+            path.pop();
             index += 1;
         }
     } else {
@@ -829,41 +866,45 @@ fn collect_json_node(
     }
 }
 
-fn json_property_fact(
+fn json_property_fact_from_parts(
     file_path: &str,
-    content: &str,
     node: Node<'_>,
+    key: &str,
+    value_node: Node<'_>,
     path: &[String],
     depth: usize,
-) -> Option<StructuralFact> {
-    let key = json_pair_key(content, node)?;
-    let value_node = json_pair_value(node)?;
+) -> StructuralFact {
     let value_kind = json_value_kind(value_node.kind());
 
     let mut metadata = base_metadata("data_structure");
-    insert_string(&mut metadata, "key", &key);
+    insert_string(&mut metadata, "key", key);
     insert_string(&mut metadata, "path", &json_path(path));
     insert_string(&mut metadata, "value_kind", value_kind);
     metadata.insert("depth".to_string(), Value::Number(Number::from(depth)));
 
-    Some(fact_for_node(
+    fact_for_node(
         file_path,
         "json",
         JSON_PROPERTY_PATTERN_ID,
         "property",
         node,
         metadata,
-    ))
+    )
 }
 
-fn json_schema_or_ref_fact(
+fn json_schema_or_ref_fact_from_parts(
     file_path: &str,
     content: &str,
     node: Node<'_>,
+    key: &str,
+    value_node: Node<'_>,
     path: &[String],
 ) -> Option<StructuralFact> {
-    let key = json_pair_key(content, node)?;
-    let value_node = json_pair_value(node)?;
+    let (pattern_id, capture_name, value_key) = match key {
+        "$schema" => (JSON_SCHEMA_PATTERN_ID, "schema", "schema_uri"),
+        "$ref" => (JSON_REF_PATTERN_ID, "ref", "ref"),
+        _ => return None,
+    };
     if value_node.kind() != "string" {
         return None;
     }
@@ -871,12 +912,6 @@ fn json_schema_or_ref_fact(
     if value.is_empty() {
         return None;
     }
-
-    let (pattern_id, capture_name, value_key) = match key.as_str() {
-        "$schema" => (JSON_SCHEMA_PATTERN_ID, "schema", "schema_uri"),
-        "$ref" => (JSON_REF_PATTERN_ID, "ref", "ref"),
-        _ => return None,
-    };
 
     let mut metadata = base_metadata("schema_structure");
     insert_string(&mut metadata, value_key, &value);

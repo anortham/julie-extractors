@@ -49,11 +49,20 @@ pub(crate) struct OpenInfoArtifact {
 }
 
 pub(crate) struct ExistingArtifact {
+    pub(crate) connection: Connection,
+    pub(crate) report: ArtifactReport,
     pub(crate) write_metadata: ArtifactMetadata,
     /// The recorded `index_level` metadata value, `"full"` when absent.
     pub(crate) index_level: String,
     /// Content hash recorded for the target file when queried by single-file `update`.
     pub(crate) existing_file_hash: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ExistingFileEntry {
+    pub(crate) content_hash: String,
+    pub(crate) language: String,
+    pub(crate) status: String,
 }
 
 /// Upper bound for memory-mapped I/O on read-only artifact connections. SQLite
@@ -103,18 +112,30 @@ pub(crate) fn open_artifact(
     strict_schema: bool,
     access: ArtifactAccess,
 ) -> Result<OpenArtifact, CommandError> {
-    let connection = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|error| {
-            command_error(
-                1,
-                ReportCode::DbOpenFailed,
-                format!("could not open SQLite artifact: {error}"),
-                Some(display_path(db_path)),
-                None,
-                true,
-                json!({}),
-            )
-        })?;
+    // For write-capable operations (`scan`, `update`, `force`), prefer a
+    // read-write handle (falling back to read-only if the file is OS-protected)
+    // so that closing the handle on a zero-write `NoChange` path lets SQLite's
+    // `sqlite3WalClose` unlink any empty `-wal`/`-shm` sidecars cleanly.
+    let connection = match access {
+        ArtifactAccess::Write | ArtifactAccess::Force => {
+            Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+                .or_else(|_| Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY))
+        }
+        ArtifactAccess::Read => {
+            Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        }
+    }
+    .map_err(|error| {
+        command_error(
+            1,
+            ReportCode::DbOpenFailed,
+            format!("could not open SQLite artifact: {error}"),
+            Some(display_path(db_path)),
+            None,
+            true,
+            json!({}),
+        )
+    })?;
     apply_reader_pragmas(&connection, db_path)?;
     let metadata = read_metadata(&connection).map_err(|error| {
         command_error(
@@ -214,9 +235,9 @@ pub(crate) fn open_artifact_for_info(
 
 pub(crate) fn load_existing_content_hashes(
     connection: &Connection,
-) -> Result<BTreeMap<String, String>, CommandError> {
+) -> Result<HashMap<String, ExistingFileEntry>, CommandError> {
     let mut statement = connection
-        .prepare("SELECT path, content_hash FROM files")
+        .prepare("SELECT path, content_hash, language, status FROM files")
         .map_err(|error| {
             command_error(
                 3,
@@ -230,7 +251,14 @@ pub(crate) fn load_existing_content_hashes(
         })?;
     let rows = statement
         .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                ExistingFileEntry {
+                    content_hash: row.get::<_, String>(1)?,
+                    language: row.get::<_, String>(2)?,
+                    status: row.get::<_, String>(3)?,
+                },
+            ))
         })
         .map_err(|error| {
             command_error(
@@ -244,9 +272,9 @@ pub(crate) fn load_existing_content_hashes(
             )
         })?;
 
-    let mut hashes = BTreeMap::new();
+    let mut hashes = HashMap::new();
     for row in rows {
-        let (path, content_hash) = row.map_err(|error| {
+        let (path, entry) = row.map_err(|error| {
             command_error(
                 3,
                 ReportCode::SchemaIncompatible,
@@ -257,7 +285,7 @@ pub(crate) fn load_existing_content_hashes(
                 json!({}),
             )
         })?;
-        hashes.insert(path, content_hash);
+        hashes.insert(path, entry);
     }
     Ok(hashes)
 }
@@ -317,6 +345,8 @@ fn existing_artifact_for_root_and_path(
     });
 
     Ok(Some(ExistingArtifact {
+        connection: artifact.connection,
+        report: artifact.report,
         write_metadata: artifact.write_metadata,
         index_level: artifact.index_level,
         existing_file_hash,
@@ -379,7 +409,7 @@ pub(crate) fn open_artifact_for_rebind(
 /// stale identity.
 ///
 /// The transaction re-verifies the identity the caller validated, because
-/// validation ran on a read-only connection that is already closed. Under the
+/// validation ran on a separate inspection connection that is already closed. Under the
 /// staging protocol nothing can interleave between the two phases; a direct CLI
 /// caller racing a scan, a second rebind, or a path replacement can, and this
 /// write would then clobber the newer state and stamp `rebound_from_*`

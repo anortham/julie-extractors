@@ -18,8 +18,8 @@
 
 ## Parser Dependency Changes
 
-Julie Extractors currently maintains owned grammar forks for C#, SQL, and
-Razor. Review the
+Julie Extractors currently maintains owned grammar forks for Razor, Go module,
+and Go sum files. Review the
 [grammar dependency policy and current fork inventory](architecture/grammar-dependency-policy.md)
 before changing any parser source or pin.
 

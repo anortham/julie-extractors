@@ -194,9 +194,12 @@ public static class BrokenExtensions
 }
 
 #[test]
-fn file_app_directive_without_payload_remains_diagnostic() {
+fn file_app_directive_with_malformed_statement_remains_diagnostic() {
+    // Upstream tree-sitter-c-sharp 0.25.0 matches Roslyn by accepting `#:`
+    // ignored directives with optional payloads; malformed C# following the
+    // directive must still report a diagnostic.
     assert_diagnostic(
-        "file-app directive without payload",
-        "#:package\nConsole.WriteLine(\"invalid\");\n",
+        "malformed statement after file-app directive",
+        "#:package Humanizer@2.14.1\nConsole.WriteLine(\"unterminated\n",
     );
 }

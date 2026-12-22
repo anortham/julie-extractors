@@ -49,20 +49,24 @@ pub(crate) fn depth_truncation_diagnostic(root: Node<'_>) -> Option<ParseDiagnos
 /// walker uses. Iterative on purpose: the probe for unbounded depth cannot
 /// itself be bounded by the stack it is protecting.
 fn node_below_depth_limit<'tree>(root: Node<'tree>) -> Option<Node<'tree>> {
-    let mut stack = vec![(root, 0u32)];
+    let mut cursor = root.walk();
+    let mut depth = 0u32;
 
-    while let Some((node, depth)) = stack.pop() {
+    loop {
         if depth > TREE_TRAVERSAL_DEPTH_LIMIT {
-            return Some(node);
+            return Some(cursor.node());
         }
-
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            stack.push((child, depth + 1));
+        if cursor.goto_first_child() {
+            depth += 1;
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return None;
+            }
+            depth -= 1;
         }
     }
-
-    None
 }
 
 /// The ancestors of `node` below `root`, root first. `Node::parent` searches

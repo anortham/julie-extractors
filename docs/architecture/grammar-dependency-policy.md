@@ -36,10 +36,14 @@ on an unreleased upstream branch is not accepted.
 
 | Dependency | Owned remote | Project-maintained behavior |
 | --- | --- | --- |
-| `tree-sitter-c-sharp` | [`anortham/tree-sitter-c-sharp`](https://github.com/anortham/tree-sitter-c-sharp) | C# 14 and .NET file-based application syntax, plus `@$`/`$@` interpolated-verbatim strings with doubled quotes around interpolations, not available in the published crate. |
 | `tree-sitter-razor` | [`anortham/tree-sitter-razor`](https://github.com/anortham/tree-sitter-razor) | Parser fixes required by the certified Razor and Blazor fixtures. |
 | `tree-sitter-gomod` | [`anortham/tree-sitter-go-mod`](https://github.com/anortham/tree-sitter-go-mod) | Fork of `camdencheek/tree-sitter-go-mod` (MIT). Adds the `godebug` directive, accepts absolute and one-character file paths, and accepts a last line with no final newline. The crates.io release (1.0.1) depends on tree-sitter 0.20 and cannot link with runtime 0.26.11. |
 | `tree-sitter-gosum` | [`anortham/tree-sitter-go-sum`](https://github.com/anortham/tree-sitter-go-sum) | Fork of `amaanq/tree-sitter-go-sum` (MIT). Accepts an empty `go.sum` file and any semver pre-release identifier, such as `v0.1.1-deprecated`. |
+
+`tree-sitter-c-sharp` returned to published upstream crates.io (`0.25.0`), which
+incorporates C# 14 file-based application directives (`#:`) and the interpolated
+verbatim string fixes previously maintained on `anortham/tree-sitter-c-sharp`.
+`tree-sitter-qmljs` also returned to published upstream crates.io (`0.3.1`).
 
 ### Current Approved External Grammars
 

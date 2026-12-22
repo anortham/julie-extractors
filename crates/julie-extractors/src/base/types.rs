@@ -388,19 +388,49 @@ impl Identifier {
     }
 }
 
+const HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
+
+pub(crate) fn md5_digest_hex(digest: md5::Digest) -> String {
+    let mut hex = String::with_capacity(32);
+    for byte in digest.0 {
+        hex.push(HEX_LOWER[(byte >> 4) as usize] as char);
+        hex.push(HEX_LOWER[(byte & 0x0f) as usize] as char);
+    }
+    hex
+}
+
+fn consume_u32_decimal(ctx: &mut md5::Context, mut n: u32) {
+    let mut buf = [0u8; 10];
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    ctx.consume(&buf[i..]);
+}
+
 pub(crate) fn stable_location_id(file_path: &str, name: &str, span: NormalizedSpan) -> String {
-    let input = format!(
-        "{}:{}:{}:{}:{}:{}:{}:{}",
-        file_path,
-        name,
-        span.start_line,
-        span.start_column,
-        span.end_line,
-        span.end_column,
-        span.start_byte,
-        span.end_byte
-    );
-    format!("{:x}", md5::compute(input.as_bytes()))
+    let mut ctx = md5::Context::new();
+    ctx.consume(file_path.as_bytes());
+    ctx.consume(b":");
+    ctx.consume(name.as_bytes());
+    ctx.consume(b":");
+    consume_u32_decimal(&mut ctx, span.start_line);
+    ctx.consume(b":");
+    consume_u32_decimal(&mut ctx, span.start_column);
+    ctx.consume(b":");
+    consume_u32_decimal(&mut ctx, span.end_line);
+    ctx.consume(b":");
+    consume_u32_decimal(&mut ctx, span.end_column);
+    ctx.consume(b":");
+    consume_u32_decimal(&mut ctx, span.start_byte);
+    ctx.consume(b":");
+    consume_u32_decimal(&mut ctx, span.end_byte);
+    md5_digest_hex(ctx.compute())
 }
 
 /// Relationship between two symbols - reference implementation

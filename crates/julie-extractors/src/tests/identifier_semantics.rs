@@ -46,7 +46,7 @@ fn test_find_containing_symbol_from_map_filters_to_current_file_without_cloning_
     parser
         .set_language(&crate::language::get_tree_sitter_language("rust").unwrap())
         .unwrap();
-    let tree = parser.parse(&base.content, None).unwrap();
+    let tree = parser.parse(base.content.as_str(), None).unwrap();
     let call_node = find_node(tree.root_node(), "call_expression").unwrap();
 
     let containing = base

@@ -3572,7 +3572,7 @@
       "extensions": [
         "cs"
       ],
-      "dependency_status": "git_pinned",
+      "dependency_status": "current",
       "capabilities": {
         "symbols": true,
         "relationships": true,
@@ -6243,7 +6243,7 @@
         "qml",
         "qmltypes"
       ],
-      "dependency_status": "git_pinned",
+      "dependency_status": "current",
       "capabilities": {
         "symbols": true,
         "relationships": true,

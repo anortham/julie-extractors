@@ -63,7 +63,7 @@ fn nested_bracket_link(
     let mut metadata = HashMap::new();
     metadata.insert("markdown_kind".to_string(), json!("inline_link"));
     metadata.insert("destination".to_string(), json!(link.destination));
-    let mut symbol = base.create_symbol_from_span(
+    let symbol = base.create_symbol_from_span_with_body_span(
         &inline_root,
         span,
         link.label,
@@ -74,8 +74,8 @@ fn nested_bracket_link(
             metadata: Some(metadata),
             ..Default::default()
         },
+        None,
     );
-    base.set_body_span(&mut symbol, None);
     Some(symbol)
 }
 
@@ -179,7 +179,9 @@ fn extract_fenced_code_block(
         .map(|language| format!("{language} code block"))
         .unwrap_or_else(|| "code block".to_string());
 
-    let mut symbol = base.create_symbol(
+    let body_span = first_child_node(node, "code_fence_content")
+        .and_then(|code| base.span_for_byte_range(code.start_byte(), trimmed_end(base, code)));
+    let symbol = base.create_symbol_with_body_span(
         &node,
         name,
         SymbolKind::Property,
@@ -191,10 +193,8 @@ fn extract_fenced_code_block(
             doc_comment: (!code.trim().is_empty()).then(|| code.trim().to_string()),
             annotations: Vec::new(),
         },
+        body_span,
     );
-    let body_span = first_child_node(node, "code_fence_content")
-        .and_then(|code| base.span_for_byte_range(code.start_byte(), trimmed_end(base, code)));
-    base.set_body_span(&mut symbol, body_span);
     Some(symbol)
 }
 
@@ -492,7 +492,7 @@ pub(super) fn extract_html_links(
             } else {
                 link.text.clone()
             };
-            let mut symbol = base.create_symbol_from_span(
+            let symbol = base.create_symbol_from_span_with_body_span(
                 &node,
                 span,
                 name,
@@ -503,8 +503,8 @@ pub(super) fn extract_html_links(
                     metadata: Some(metadata),
                     ..Default::default()
                 },
+                None,
             );
-            base.set_body_span(&mut symbol, None);
             Some(symbol)
         })
         .collect()

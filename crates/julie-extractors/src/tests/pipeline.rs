@@ -650,3 +650,59 @@ typedef struct namespace {
         "Extracted symbols should include Widget class"
     );
 }
+
+#[test]
+fn c_header_with_uppercase_macros_extracts_identically_to_unblanked_c() {
+    let header = r#"
+LIB_DEPRECATED int old_fn(int a);
+MYLIB_EXPORT struct bar *mk(int a);
+struct MYLIB_API baz { int x; };
+"#;
+    let (detected_lang, via_auto) = crate::pipeline::extract_canonical_with_language_at(
+        "include/api.h",
+        header,
+        Path::new("."),
+        crate::ExtractionLevel::Full,
+    )
+    .expect("auto extraction should succeed");
+    assert_eq!(detected_lang, "c");
+
+    let via_explicit_c = crate::pipeline::extract_canonical_for_language_at(
+        "c",
+        "include/api.h",
+        header,
+        Path::new("."),
+        crate::ExtractionLevel::Full,
+    )
+    .expect("explicit c extraction should succeed");
+
+    assert_eq!(via_auto.symbols, via_explicit_c.symbols);
+    assert_eq!(via_auto.identifiers, via_explicit_c.identifiers);
+    assert_eq!(via_auto.types, via_explicit_c.types);
+    assert_eq!(via_auto.parse_diagnostics, via_explicit_c.parse_diagnostics);
+}
+
+#[test]
+fn json_unicode_escaped_ref_and_defs_are_not_skipped_by_prefilter() {
+    let json = r##"{
+  "\u0024defs": {
+    "Address": { "type": "object" }
+  },
+  "home": {
+    "\u0024ref": "#/$defs/Address"
+  }
+}"##;
+    let results = crate::pipeline::extract_canonical("schema.json", json, Path::new("."))
+        .expect("json extraction should succeed");
+    assert!(
+        results
+            .structural_facts
+            .iter()
+            .any(|f| f.pattern_id == "json.schema_definition.v1"),
+        "unicode-escaped $defs must emit json.schema_definition.v1"
+    );
+    assert!(
+        !results.relationships.is_empty(),
+        "unicode-escaped $ref must still resolve local reference relationships"
+    );
+}

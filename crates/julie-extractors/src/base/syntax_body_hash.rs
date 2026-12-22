@@ -6,7 +6,18 @@ use std::sync::Arc;
 struct IndexedToken {
     start: usize,
     end: usize,
-    value: String,
+    /// `None` borrows `&source[start..end]` with zero heap allocation.
+    /// `Some(_)` is used only for normalized interpolated string tokens.
+    owned: Option<String>,
+}
+
+impl IndexedToken {
+    #[inline]
+    fn text<'a>(&'a self, source: &'a str) -> &'a str {
+        self.owned
+            .as_deref()
+            .unwrap_or(&source[self.start..self.end])
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -115,7 +126,7 @@ impl BuildWork {
 }
 
 pub(crate) struct SyntaxBodyHashIndex {
-    source: Arc<str>,
+    source: Arc<String>,
     comments: Vec<Range<usize>>,
     strings: Vec<IndexedString>,
     tokens: Vec<IndexedToken>,
@@ -124,8 +135,11 @@ pub(crate) struct SyntaxBodyHashIndex {
 }
 
 impl SyntaxBodyHashIndex {
-    pub(crate) fn new(source: impl Into<Arc<str>>, syntax: HashSyntax) -> Self {
-        let source = source.into();
+    pub(crate) fn new(source: impl AsRef<str>, syntax: HashSyntax) -> Self {
+        Self::from_arc(Arc::new(source.as_ref().to_owned()), syntax)
+    }
+
+    pub(crate) fn from_arc(source: Arc<String>, syntax: HashSyntax) -> Self {
         let mut work = BuildWork::default();
         let mut comments = syntax
             .comments
@@ -251,17 +265,29 @@ impl SyntaxBodyHashIndex {
         if overlaps_token_boundary {
             let mut tokens = Vec::new();
             tokenize_range(
-                self.source.as_ref(),
+                self.source.as_str(),
                 start..end,
                 &self.comments,
                 &self.strings,
                 &mut tokens,
                 work,
             );
-            return Some(hash_token_range(&tokens, 0, usize::MAX, work));
+            return Some(hash_token_range(
+                self.source.as_str(),
+                &tokens,
+                0,
+                usize::MAX,
+                work,
+            ));
         }
 
-        Some(hash_token_range(&self.tokens, first, end, work))
+        Some(hash_token_range(
+            self.source.as_str(),
+            &self.tokens,
+            first,
+            end,
+            work,
+        ))
     }
 
     #[cfg(test)]
@@ -301,12 +327,13 @@ fn valid_string(source: &str, string: &HashString) -> bool {
 }
 
 fn hash_token_range(
+    source: &str,
     tokens: &[IndexedToken],
     first: usize,
     end: usize,
     work: &mut BuildWork,
 ) -> String {
-    let mut input = String::new();
+    let mut ctx = md5::Context::new();
     let mut first_token = true;
     for token in &tokens[first..] {
         work.query_step();
@@ -314,13 +341,14 @@ fn hash_token_range(
             break;
         }
         if !first_token {
-            input.push('\u{1f}');
+            ctx.consume(b"\x1f");
         }
-        work.scan_bytes(token.value.len());
-        input.push_str(&token.value);
+        let text = token.text(source);
+        work.scan_bytes(text.len());
+        ctx.consume(text.as_bytes());
         first_token = false;
     }
-    format!("{:x}", md5::compute(input.as_bytes()))
+    super::types::md5_digest_hex(ctx.compute())
 }
 
 fn tokenize_range(
@@ -373,21 +401,21 @@ fn tokenize_range(
             && string.syntax.range.end <= range.end
         {
             tokenize_interpolation_prefix(source, cursor..string.syntax.token_start, tokens, work);
-            let value = if let Some(normalized) = &string.normalized {
-                normalized.clone()
+            let (owned, len) = if let Some(normalized) = &string.normalized {
+                (Some(normalized.clone()), normalized.len())
             } else if let Some(raw) = source.get(string.syntax.token_start..string.syntax.range.end)
             {
-                raw.to_owned()
+                (None, raw.len())
             } else {
                 cursor = string.syntax.range.end;
                 string_index += 1;
                 continue;
             };
-            work.scan_bytes(value.len());
+            work.scan_bytes(len);
             tokens.push(IndexedToken {
                 start: string.syntax.token_start,
                 end: string.syntax.range.end,
-                value,
+                owned,
             });
             cursor = string.syntax.range.end;
             string_index += 1;
@@ -402,11 +430,18 @@ fn tokenize_range(
             continue;
         }
 
-        let Some(ch) = source.get(cursor..).and_then(|tail| tail.chars().next()) else {
-            break;
+        let bytes = source.as_bytes();
+        let b = bytes[cursor];
+        let (ch, ch_len) = if b < 0x80 {
+            (b as char, 1usize)
+        } else {
+            let Some(ch) = source.get(cursor..).and_then(|tail| tail.chars().next()) else {
+                break;
+            };
+            (ch, ch.len_utf8())
         };
         if ch.is_whitespace() {
-            cursor += ch.len_utf8();
+            cursor += ch_len;
             continue;
         }
 
@@ -416,7 +451,7 @@ fn tokenize_range(
             tokens.push(IndexedToken {
                 start: cursor,
                 end,
-                value: source[cursor..end].to_string(),
+                owned: None,
             });
             cursor = end;
             continue;
@@ -424,32 +459,43 @@ fn tokenize_range(
 
         if is_word_char(ch) {
             let start = cursor;
-            cursor += ch.len_utf8();
+            cursor += ch_len;
             while cursor < range.end {
-                let Some(next) = source.get(cursor..).and_then(|tail| tail.chars().next()) else {
-                    break;
-                };
-                if !is_word_char(next) {
-                    break;
+                let nb = bytes[cursor];
+                if nb < 0x80 {
+                    if nb == b'_' || nb.is_ascii_alphanumeric() {
+                        work.scan_step();
+                        cursor += 1;
+                    } else {
+                        break;
+                    }
+                } else {
+                    let Some(next) = source.get(cursor..).and_then(|tail| tail.chars().next())
+                    else {
+                        break;
+                    };
+                    if !is_word_char(next) {
+                        break;
+                    }
+                    work.scan_step();
+                    cursor += next.len_utf8();
                 }
-                work.scan_step();
-                cursor += next.len_utf8();
             }
             work.scan_bytes(cursor - start);
             tokens.push(IndexedToken {
                 start,
                 end: cursor,
-                value: source[start..cursor].to_string(),
+                owned: None,
             });
             continue;
         }
 
-        let end = cursor + ch.len_utf8();
+        let end = cursor + ch_len;
         work.scan_bytes(end - cursor);
         tokens.push(IndexedToken {
             start: cursor,
             end,
-            value: source[cursor..end].to_string(),
+            owned: None,
         });
         cursor = end;
     }
@@ -472,7 +518,7 @@ fn tokenize_interpolation_prefix(
         tokens.push(IndexedToken {
             start,
             end,
-            value: source[start..end].to_string(),
+            owned: None,
         });
     }
 }
@@ -530,12 +576,13 @@ fn append_normalized_code(
     let mut tokens = Vec::new();
     tokenize_range(source, range, comments, strings, &mut tokens, work);
     normalized.push('\u{1e}');
-    for token in tokens {
+    for token in &tokens {
+        let text = token.text(source);
         work.scan_step();
-        work.scan_bytes(token.value.len());
-        normalized.push_str(&token.value.len().to_string());
+        work.scan_bytes(text.len());
+        normalized.push_str(&text.len().to_string());
         normalized.push(':');
-        normalized.push_str(&token.value);
+        normalized.push_str(text);
         normalized.push('\u{1f}');
     }
     normalized.push('\u{1e}');

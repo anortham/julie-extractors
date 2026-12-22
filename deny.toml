@@ -42,11 +42,9 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
-    "https://github.com/anortham/tree-sitter-c-sharp",
     "https://github.com/anortham/tree-sitter-go-mod",
     "https://github.com/anortham/tree-sitter-go-sum",
     "https://github.com/anortham/tree-sitter-razor",
     "https://github.com/tree-sitter-grammars/tree-sitter-qmldir",
-    "https://github.com/yuja/tree-sitter-qmljs",
 ]
 unused-allowed-source = "deny"

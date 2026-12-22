@@ -134,11 +134,13 @@ impl JsonExtractor {
             doc_comment: self.value_doc(node, node),
             ..Default::default()
         };
-        let mut symbol =
-            self.base
-                .create_symbol(&node, format!("[{index}]"), SymbolKind::Module, options);
-        self.base
-            .set_body_span(&mut symbol, Some(NormalizedSpan::from_node(&node)));
+        let symbol = self.base.create_symbol_with_body_span(
+            &node,
+            format!("[{index}]"),
+            SymbolKind::Module,
+            options,
+            Some(NormalizedSpan::from_node(&node)),
+        );
         Some(symbol)
     }
 
@@ -181,12 +183,15 @@ impl JsonExtractor {
             ..Default::default()
         };
 
-        let mut symbol = self
-            .base
-            .create_symbol(&node, key_name.clone(), symbol_kind, options);
         let body_span = matches!(value_node.kind(), "object" | "array")
             .then(|| NormalizedSpan::from_node(&value_node));
-        self.base.set_body_span(&mut symbol, body_span);
+        let mut symbol = self.base.create_symbol_with_body_span(
+            &node,
+            key_name.clone(),
+            symbol_kind,
+            options,
+            body_span,
+        );
 
         if let Some(role) = test_detection::role_for_description_pair(&self.base, node, &key_name) {
             apply_test_role(symbol.metadata.get_or_insert_with(HashMap::new), role);

@@ -3737,3 +3737,424 @@ fn aborted_streaming_bulk_load_rolls_back_without_committing_partial_rows() {
     drop(writer);
     std::fs::remove_dir_all(temp_dir).unwrap();
 }
+
+#[test]
+fn large_spooled_force_scan_uses_durable_bulk_rewrite_and_preserves_wal_and_indexes() {
+    let temp_dir = unique_temp_dir("large-force-bulk-rewrite");
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let db_path = temp_dir.join("artifact.sqlite");
+
+    // Seed an initial artifact with 70 files (above FORCE_BULK_REWRITE_THRESHOLD = 64),
+    // including one file that will be removed in the force scan.
+    let initial_files: Vec<ArtifactFile> = (0..70)
+        .map(|i| {
+            file_with_all_rows(
+                &format!("file-{i:03}"),
+                &format!("src/f{i:03}.rs"),
+                &format!("hash-v1-{i:03}"),
+            )
+        })
+        .collect();
+    let mut writer = ArtifactWriter::open_path(&db_path, artifact_metadata()).unwrap();
+    writer
+        .write_scan(
+            revision(WriteOperation::Scan, Some(WriteMode::Incremental)),
+            &initial_files,
+        )
+        .unwrap();
+    assert!(!writer.bulk_load_eligible());
+
+    // Now run a spooled Force scan with 69 files (f069 deleted, f000..f068 rewritten with new hashes).
+    let mut spool = ArtifactFileSpool::create(temp_dir.join("force.spool")).unwrap();
+    let mut snapshot_paths = Vec::with_capacity(69);
+    for i in 0..69 {
+        let file = file_with_all_rows(
+            &format!("file-{i:03}"),
+            &format!("src/f{i:03}.rs"),
+            &format!("hash-v2-{i:03}"),
+        );
+        snapshot_paths.push(file.path.clone());
+        spool.push(&file).unwrap();
+    }
+
+    let result = writer
+        .write_scan_spooled(
+            revision(WriteOperation::Scan, Some(WriteMode::Force)),
+            &snapshot_paths,
+            &mut spool,
+        )
+        .unwrap();
+
+    assert_eq!(result.files_changed, 70);
+    assert_eq!(result.files_deleted, 1);
+    assert_eq!(
+        pragma_text(writer.connection(), "journal_mode").to_lowercase(),
+        "wal"
+    );
+    assert_eq!(pragma_i64(writer.connection(), "foreign_keys"), 1);
+    assert_eq!(pragma_i64(writer.connection(), "temp_store"), 2);
+    assert!(
+        index_exists(writer.connection(), "idx_symbols_path"),
+        "secondary indexes must be restored after force bulk rewrite"
+    );
+    let file_count: i64 = writer
+        .connection()
+        .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(file_count, 69);
+    let rev_count: i64 = writer
+        .connection()
+        .query_row("SELECT COUNT(*) FROM extraction_revisions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(rev_count, 2, "prior revision history must be preserved");
+    let fk_violations: i64 = writer
+        .connection()
+        .prepare("PRAGMA foreign_key_check")
+        .unwrap()
+        .query_map([], |_| Ok(1i64))
+        .unwrap()
+        .count() as i64;
+    assert_eq!(fk_violations, 0);
+
+    drop(writer);
+    std::fs::remove_dir_all(temp_dir).unwrap();
+}
+
+#[test]
+fn large_spooled_force_scan_rolls_back_cleanly_on_error_and_restores_pragmas() {
+    let temp_dir = unique_temp_dir("large-force-bulk-rollback");
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let db_path = temp_dir.join("artifact.sqlite");
+
+    let initial_files: Vec<ArtifactFile> = (0..70)
+        .map(|i| {
+            let sym = format!("sym_{i:03}");
+            file_with_symbols(
+                &format!("file-{i:03}"),
+                &format!("src/f{i:03}.rs"),
+                &format!("hash-v1-{i:03}"),
+                [sym.as_str()],
+            )
+        })
+        .collect();
+    let mut writer = ArtifactWriter::open_path(&db_path, artifact_metadata()).unwrap();
+    writer
+        .write_scan(
+            revision(WriteOperation::Scan, Some(WriteMode::Incremental)),
+            &initial_files,
+        )
+        .unwrap();
+
+    // Introduce a duplicate symbol_id in file 69 to force a UNIQUE constraint
+    // failure mid-transaction during the durable force bulk rewrite.
+    let mut spool = ArtifactFileSpool::create(temp_dir.join("force-fail.spool")).unwrap();
+    let mut snapshot_paths = Vec::with_capacity(70);
+    for i in 0..70 {
+        let sym = format!("sym_v2_{i:03}");
+        let mut file = file_with_symbols(
+            &format!("file-{i:03}"),
+            &format!("src/f{i:03}.rs"),
+            &format!("hash-v2-{i:03}"),
+            [sym.as_str()],
+        );
+        if i == 69 {
+            let dup = file.symbols[0].clone();
+            file.symbols.push(dup);
+        }
+        snapshot_paths.push(file.path.clone());
+        spool.push(&file).unwrap();
+    }
+
+    let err = writer
+        .write_scan_spooled(
+            revision(WriteOperation::Scan, Some(WriteMode::Force)),
+            &snapshot_paths,
+            &mut spool,
+        )
+        .unwrap_err();
+    assert!(matches!(err, ArtifactWriteError::Sqlite(_)));
+
+    // Prior committed state and all pragmas/indexes must be completely intact.
+    assert_eq!(count(writer.connection(), "files"), 70);
+    assert_eq!(count(writer.connection(), "extraction_revisions"), 1);
+    let sample_hash: String = writer
+        .connection()
+        .query_row(
+            "SELECT content_hash FROM files WHERE path = 'src/f000.rs'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(sample_hash, "hash-v1-000");
+    assert_eq!(pragma_i64(writer.connection(), "foreign_keys"), 1);
+    assert_eq!(pragma_i64(writer.connection(), "temp_store"), 2);
+    assert_eq!(
+        pragma_text(writer.connection(), "journal_mode").to_lowercase(),
+        "wal"
+    );
+    assert!(index_exists(writer.connection(), "idx_symbols_path"));
+
+    drop(writer);
+    std::fs::remove_dir_all(temp_dir).unwrap();
+}
+
+#[test]
+fn large_spooled_force_scan_staged_full_rebuild_clears_capability_children() {
+    let temp_dir = unique_temp_dir("large-force-staged-rebuild");
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let db_path = temp_dir.join("artifact.sqlite");
+
+    let old_metadata = artifact_metadata();
+    let initial_files: Vec<ArtifactFile> = (0..70)
+        .map(|i| {
+            let sym = format!("sym_{i:03}");
+            file_with_symbols(
+                &format!("file-{i:03}"),
+                &format!("src/f{i:03}.rs"),
+                &format!("hash-v1-{i:03}"),
+                [sym.as_str()],
+            )
+        })
+        .collect();
+    let mut writer = ArtifactWriter::open_path(&db_path, old_metadata.clone()).unwrap();
+    writer.stage_capability_snapshot(one_language_capability_snapshot());
+    writer
+        .write_scan(
+            revision(WriteOperation::Scan, Some(WriteMode::Incremental)),
+            &initial_files,
+        )
+        .unwrap();
+    assert!(count(writer.connection(), "language_capability_fixtures") > 0);
+    assert!(count(writer.connection(), "language_capability_gaps") > 0);
+    drop(writer);
+
+    // 1. Staged full rebuild WITHOUT a staged capability snapshot: must delete
+    // capability child tables explicitly even while foreign_keys = OFF.
+    let mut new_meta = artifact_metadata();
+    new_meta.artifact_id = "rebuilt-artifact-1".to_string();
+    let mut writer = ArtifactWriter::open_path(&db_path, new_meta.clone()).unwrap();
+    writer.stage_full_rebuild(&old_metadata);
+    let mut spool = ArtifactFileSpool::create(temp_dir.join("rebuild1.spool")).unwrap();
+    let mut snapshot_paths = Vec::with_capacity(70);
+    for i in 0..70 {
+        let sym = format!("sym_v2_{i:03}");
+        let file = file_with_symbols(
+            &format!("file-{i:03}"),
+            &format!("src/f{i:03}.rs"),
+            &format!("hash-v2-{i:03}"),
+            [sym.as_str()],
+        );
+        snapshot_paths.push(file.path.clone());
+        spool.push(&file).unwrap();
+    }
+    writer
+        .write_scan_spooled(
+            revision(WriteOperation::Scan, Some(WriteMode::Force)),
+            &snapshot_paths,
+            &mut spool,
+        )
+        .unwrap();
+    assert_eq!(count(writer.connection(), "language_capabilities"), 0);
+    assert_eq!(
+        count(writer.connection(), "language_capability_fixtures"),
+        0
+    );
+    assert_eq!(count(writer.connection(), "language_capability_gaps"), 0);
+    assert_eq!(count(writer.connection(), "extraction_revisions"), 1);
+
+    // 2. Staged full rebuild WITH a staged capability snapshot: child rows are
+    // rewritten cleanly and reported in the revision's capability counts.
+    let prev_meta = new_meta.clone();
+    new_meta.artifact_id = "rebuilt-artifact-2".to_string();
+    drop(writer);
+    let mut writer = ArtifactWriter::open_path(&db_path, new_meta).unwrap();
+    writer.stage_full_rebuild(&prev_meta);
+    writer.stage_capability_snapshot(one_language_capability_snapshot());
+    let mut spool2 = ArtifactFileSpool::create(temp_dir.join("rebuild2.spool")).unwrap();
+    for i in 0..70 {
+        let sym = format!("sym_v3_{i:03}");
+        let file = file_with_symbols(
+            &format!("file-{i:03}"),
+            &format!("src/f{i:03}.rs"),
+            &format!("hash-v3-{i:03}"),
+            [sym.as_str()],
+        );
+        spool2.push(&file).unwrap();
+    }
+    writer
+        .write_scan_spooled(
+            revision(WriteOperation::Scan, Some(WriteMode::Force)),
+            &snapshot_paths,
+            &mut spool2,
+        )
+        .unwrap();
+    assert!(count(writer.connection(), "language_capability_fixtures") > 0);
+    assert!(count(writer.connection(), "language_capability_gaps") > 0);
+
+    drop(writer);
+    std::fs::remove_dir_all(temp_dir).unwrap();
+}
+
+#[test]
+fn large_spooled_force_scan_handles_unsupported_files_and_failed_preserved_fallback() {
+    let temp_dir = unique_temp_dir("large-force-unsupported-and-failed");
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let db_path = temp_dir.join("artifact.sqlite");
+
+    let initial_files: Vec<ArtifactFile> = (0..70)
+        .map(|i| {
+            let sym = format!("sym_{i:03}");
+            file_with_symbols(
+                &format!("file-{i:03}"),
+                &format!("src/f{i:03}.rs"),
+                &format!("hash-v1-{i:03}"),
+                [sym.as_str()],
+            )
+        })
+        .collect();
+    let mut writer = ArtifactWriter::open_path(&db_path, artifact_metadata()).unwrap();
+    writer
+        .write_scan(
+            revision(WriteOperation::Scan, Some(WriteMode::Incremental)),
+            &initial_files,
+        )
+        .unwrap();
+
+    // 65 indexed + 5 unsupported files through force bulk rewrite: all 70 get
+    // `file_row_counts` entries.
+    let mut spool = ArtifactFileSpool::create(temp_dir.join("force-unsup.spool")).unwrap();
+    let mut snapshot_paths = Vec::with_capacity(70);
+    for i in 0..70 {
+        let file = if i < 65 {
+            let sym = format!("sym_v2_{i:03}");
+            file_with_symbols(
+                &format!("file-{i:03}"),
+                &format!("src/f{i:03}.rs"),
+                &format!("hash-v2-{i:03}"),
+                [sym.as_str()],
+            )
+        } else {
+            unsupported_file(
+                &format!("unsup-{i:03}"),
+                &format!("assets/u{i:03}.bin"),
+                &format!("hash-u-{i:03}"),
+            )
+        };
+        snapshot_paths.push(file.path.clone());
+        spool.push(&file).unwrap();
+    }
+    writer
+        .write_scan_spooled(
+            revision(WriteOperation::Scan, Some(WriteMode::Force)),
+            &snapshot_paths,
+            &mut spool,
+        )
+        .unwrap();
+    assert_eq!(count(writer.connection(), "files"), 70);
+    assert_eq!(count(writer.connection(), "file_row_counts"), 70);
+
+    // 70 files with one FailedPreserved must fall back to the indexed path and
+    // preserve the existing known-good symbol rows for that file.
+    let mut spool_fail = ArtifactFileSpool::create(temp_dir.join("force-fp.spool")).unwrap();
+    let mut fp_paths = Vec::with_capacity(70);
+    for i in 0..70 {
+        let file = if i == 0 {
+            ArtifactFile {
+                status: FileStatus::FailedPreserved,
+                symbols: Vec::new(),
+                ..file_with_symbols("file-000", "src/f000.rs", "hash-bad-000", [])
+            }
+        } else {
+            let sym = format!("sym_v3_{i:03}");
+            file_with_symbols(
+                &format!("file-{i:03}"),
+                &format!("src/f{i:03}.rs"),
+                &format!("hash-v3-{i:03}"),
+                [sym.as_str()],
+            )
+        };
+        fp_paths.push(file.path.clone());
+        spool_fail.push(&file).unwrap();
+    }
+    writer
+        .write_scan_spooled(
+            revision(WriteOperation::Scan, Some(WriteMode::Force)),
+            &fp_paths,
+            &mut spool_fail,
+        )
+        .unwrap();
+    assert_eq!(
+        symbol_count(writer.connection(), "src/f000.rs"),
+        1,
+        "FailedPreserved fallback must keep known-good symbols for src/f000.rs"
+    );
+
+    drop(writer);
+    std::fs::remove_dir_all(temp_dir).unwrap();
+}
+
+#[test]
+fn capability_snapshot_matches_detects_matching_altered_missing_and_extra_rows() {
+    let mut writer = open_writer();
+    let snapshot = one_language_capability_snapshot();
+    writer.sync_capability_snapshot(&snapshot).unwrap();
+
+    assert!(
+        julie_extract_artifact::writer::capability_snapshot_matches(writer.connection(), &snapshot)
+            .unwrap()
+    );
+
+    // Altered row
+    writer
+        .connection()
+        .execute(
+            "UPDATE parser_inventory SET parser_version = 'tampered' WHERE language = 'rust'",
+            [],
+        )
+        .unwrap();
+    assert!(
+        !julie_extract_artifact::writer::capability_snapshot_matches(
+            writer.connection(),
+            &snapshot
+        )
+        .unwrap()
+    );
+
+    // Restore, then delete a fixture row (missing row)
+    writer.sync_capability_snapshot(&snapshot).unwrap();
+    assert!(
+        julie_extract_artifact::writer::capability_snapshot_matches(writer.connection(), &snapshot)
+            .unwrap()
+    );
+    writer
+        .connection()
+        .execute("DELETE FROM language_capability_fixtures", [])
+        .unwrap();
+    assert!(
+        !julie_extract_artifact::writer::capability_snapshot_matches(
+            writer.connection(),
+            &snapshot
+        )
+        .unwrap()
+    );
+
+    // Restore, then insert an extra row
+    writer.sync_capability_snapshot(&snapshot).unwrap();
+    writer
+        .connection()
+        .execute(
+            "INSERT INTO parser_inventory (language, parser_package, parser_version, grammar_version, source, metadata_json) \
+             VALUES ('extra', 'tree-sitter-extra', '0.1.0', NULL, 'crates.io', NULL)",
+            [],
+        )
+        .unwrap();
+    assert!(
+        !julie_extract_artifact::writer::capability_snapshot_matches(
+            writer.connection(),
+            &snapshot
+        )
+        .unwrap()
+    );
+}

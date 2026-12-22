@@ -29,7 +29,7 @@ pub(super) fn extract_module(
         apply_test_role(&mut metadata, TestRole::TestContainer);
     }
 
-    let mut symbol = extractor.base.create_symbol(
+    let symbol = extractor.base.create_symbol_with_body_span(
         node,
         name,
         SymbolKind::Module,
@@ -41,8 +41,8 @@ pub(super) fn extract_module(
             doc_comment: doc_comment.clone(),
             annotations,
         },
+        None,
     );
-    extractor.base.set_body_span(&mut symbol, None);
     Some(super::doc::keep_doc(symbol, doc_comment))
 }
 
@@ -104,7 +104,7 @@ fn extract_record_field(
     let name = first_atom_text(&extractor.base, node)?;
     let signature = attribute_signature(&extractor.base, node);
 
-    let mut symbol = extractor.base.create_symbol(
+    let symbol = extractor.base.create_symbol_with_body_span(
         node,
         name,
         SymbolKind::Field,
@@ -116,8 +116,8 @@ fn extract_record_field(
             doc_comment: None,
             annotations: Vec::new(),
         },
+        None,
     );
-    extractor.base.set_body_span(&mut symbol, None);
     if let Some(declared) = node
         .child_by_field_name("ty")
         .and_then(|field_type| field_type.named_child(0))
@@ -160,7 +160,10 @@ pub(super) fn extract_macro(
         );
     }
 
-    let mut symbol = extractor.base.create_symbol(
+    let body_span = node
+        .child_by_field_name("replacement")
+        .map(|replacement| NormalizedSpan::from_node(&replacement));
+    let symbol = extractor.base.create_symbol_with_body_span(
         node,
         name,
         SymbolKind::Constant,
@@ -172,11 +175,8 @@ pub(super) fn extract_macro(
             doc_comment: doc_comment.clone(),
             annotations,
         },
+        body_span,
     );
-    let body_span = node
-        .child_by_field_name("replacement")
-        .map(|replacement| NormalizedSpan::from_node(&replacement));
-    extractor.base.set_body_span(&mut symbol, body_span);
     Some(super::doc::keep_doc(symbol, doc_comment))
 }
 
@@ -213,7 +213,10 @@ pub(super) fn extract_type(
     let doc_comment = super::doc::doc_for(extractor, node);
     let annotations = super::doc::annotations_for(extractor, node);
 
-    let mut symbol = extractor.base.create_symbol(
+    let body_span = node
+        .child_by_field_name("ty")
+        .map(|definition| NormalizedSpan::from_node(&definition));
+    let symbol = extractor.base.create_symbol_with_body_span(
         node,
         name,
         SymbolKind::Type,
@@ -225,11 +228,8 @@ pub(super) fn extract_type(
             doc_comment: doc_comment.clone(),
             annotations,
         },
+        body_span,
     );
-    let body_span = node
-        .child_by_field_name("ty")
-        .map(|definition| NormalizedSpan::from_node(&definition));
-    extractor.base.set_body_span(&mut symbol, body_span);
     Some(super::doc::keep_doc(symbol, doc_comment))
 }
 

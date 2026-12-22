@@ -69,16 +69,29 @@ pub fn extract_canonical_at(
     workspace_root: &Path,
     level: ExtractionLevel,
 ) -> Result<ExtractionResults, anyhow::Error> {
+    extract_canonical_with_language_at(file_path, content, workspace_root, level)
+        .map(|(_, results)| results)
+}
+
+/// Canonical extraction that also returns the resolved language id (reusing
+/// any tree parsed during content-based disambiguation, such as `.h` headers).
+pub fn extract_canonical_with_language_at(
+    file_path: &str,
+    content: &str,
+    workspace_root: &Path,
+    level: ExtractionLevel,
+) -> Result<(&'static str, ExtractionResults), anyhow::Error> {
     let normalized_path = normalize_pipeline_path(file_path, workspace_root);
     if is_json_lines_path(&normalized_path) {
-        return extract_jsonl_canonical(&normalized_path, content, workspace_root, level);
+        return extract_jsonl_canonical(&normalized_path, content, workspace_root, level)
+            .map(|results| ("json", results));
     }
 
     let (language, pre_parsed_tree) =
         crate::language::detect_language_with_tree(Path::new(&normalized_path), content)
             .ok_or_else(|| anyhow::anyhow!("Unsupported file extension for path: {}", file_path))?;
 
-    if let Some(tree) = pre_parsed_tree {
+    let results = if let Some(tree) = pre_parsed_tree {
         extract_canonical_with_tree(
             language,
             tree,
@@ -86,7 +99,7 @@ pub fn extract_canonical_at(
             content,
             workspace_root,
             level,
-        )
+        )?
     } else {
         extract_canonical_with_parse_and_language(
             language,
@@ -95,8 +108,9 @@ pub fn extract_canonical_at(
             workspace_root,
             level,
             parse_for_language,
-        )
-    }
+        )?
+    };
+    Ok((language, results))
 }
 
 pub fn extract_canonical_for_language_at(
@@ -290,6 +304,11 @@ pub(crate) fn reset_parse_for_language_call_count() {
     PARSE_FOR_LANGUAGE_CALL_COUNT.with(|c| c.set(0));
 }
 
+thread_local! {
+    static CACHED_PARSER: std::cell::RefCell<(Option<tree_sitter::Language>, Parser)> =
+        std::cell::RefCell::new((None, Parser::new()));
+}
+
 pub(crate) fn parse_for_language(
     language: &str,
     file_path: &str,
@@ -298,11 +317,29 @@ pub(crate) fn parse_for_language(
     #[cfg(test)]
     PARSE_FOR_LANGUAGE_CALL_COUNT.with(|c| c.set(c.get() + 1));
 
-    let mut parser = configured_parser_for_language_at(language, file_path)?;
-    match crate::preprocess::blanked_source(language, content) {
-        Some(blanked) => parse_with_parser(&mut parser, file_path, &blanked),
-        None => parse_with_parser(&mut parser, file_path, content),
-    }
+    let tree_sitter_language =
+        crate::language_spec::get_tree_sitter_language_for_path(language, Path::new(file_path))?;
+    let blanked = crate::preprocess::blanked_source(language, content);
+    let source = blanked.as_deref().unwrap_or(content);
+
+    CACHED_PARSER.with(|cell| {
+        if let Ok(mut guard) = cell.try_borrow_mut() {
+            if guard.0.as_ref() != Some(&tree_sitter_language) {
+                guard.0 = None;
+                guard.1.set_language(&tree_sitter_language).map_err(|e| {
+                    anyhow::anyhow!("Failed to set parser language for {}: {}", language, e)
+                })?;
+                guard.0 = Some(tree_sitter_language);
+            }
+            parse_with_parser(&mut guard.1, file_path, source)
+        } else {
+            let mut parser = Parser::new();
+            parser.set_language(&tree_sitter_language).map_err(|e| {
+                anyhow::anyhow!("Failed to set parser language for {}: {}", language, e)
+            })?;
+            parse_with_parser(&mut parser, file_path, source)
+        }
+    })
 }
 
 pub(crate) fn configured_parser_for_language(language: &str) -> Result<Parser, anyhow::Error> {

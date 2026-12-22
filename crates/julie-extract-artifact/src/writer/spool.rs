@@ -22,9 +22,39 @@
 use std::{
     collections::HashMap,
     fs::File,
+    hash::{BuildHasherDefault, Hasher},
     io::{self, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
 };
+
+const SPOOL_IO_BUFFER_BYTES: usize = 256 * 1024;
+
+#[derive(Default)]
+struct FastStrHasher(u64);
+
+impl Hasher for FastStrHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        const K: u64 = 0x517c_c1b7_2722_0a95;
+        let mut h = self.0;
+        let (chunks, remainder) = bytes.as_chunks::<8>();
+        for &chunk in chunks {
+            let word = u64::from_ne_bytes(chunk);
+            h = (h.rotate_left(5) ^ word).wrapping_mul(K);
+        }
+        for &byte in remainder {
+            h = (h.rotate_left(5) ^ u64::from(byte)).wrapping_mul(K);
+        }
+        self.0 = h;
+    }
+}
+
+type FastStrMap<K, V> = HashMap<K, V, BuildHasherDefault<FastStrHasher>>;
 
 use serde::{Deserialize, Serialize};
 
@@ -351,7 +381,7 @@ struct SpoolPendingRelationshipRef<'a> {
 #[derive(Default)]
 struct Interner<'a> {
     table: Vec<&'a str>,
-    index: HashMap<&'a str, u32>,
+    index: FastStrMap<&'a str, u32>,
 }
 
 impl<'a> Interner<'a> {
@@ -411,7 +441,7 @@ impl ArtifactFileSpool {
         })?;
         Ok(Self {
             path,
-            writer: Some(BufWriter::new(file)),
+            writer: Some(BufWriter::with_capacity(SPOOL_IO_BUFFER_BYTES, file)),
             len: 0,
         })
     }
@@ -495,7 +525,7 @@ impl ArtifactFileSpool {
             .len();
         Ok(ArtifactFileSpoolReader {
             path: self.path.clone(),
-            reader: BufReader::new(file),
+            reader: BufReader::with_capacity(SPOOL_IO_BUFFER_BYTES, file),
             file_len,
             position: 0,
             record: 0,

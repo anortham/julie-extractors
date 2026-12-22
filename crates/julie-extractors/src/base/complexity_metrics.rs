@@ -120,6 +120,22 @@ pub(crate) fn complexity_metric_scopes_for_language(language: &str) -> Vec<&'sta
     }
 }
 
+fn scope_start_node<'tree>(root: Node<'tree>, span: NormalizedSpan) -> Node<'tree> {
+    let mut start = root
+        .descendant_for_byte_range(span.start_byte as usize, span.end_byte as usize)
+        .unwrap_or(root);
+    while let Some(parent) = start.parent() {
+        if parent.start_byte() as u32 == span.start_byte
+            && parent.end_byte() as u32 == span.end_byte
+        {
+            start = parent;
+        } else {
+            break;
+        }
+    }
+    start
+}
+
 fn metric_for_scope(
     file_path: &str,
     language: &str,
@@ -135,9 +151,14 @@ fn metric_for_scope(
         span,
         parameter_count,
     } = input;
+    let start_node = if scope == "file" {
+        *root
+    } else {
+        scope_start_node(*root, span)
+    };
     collect_stats(
         language,
-        *root,
+        start_node,
         source,
         span,
         config,
@@ -330,7 +351,7 @@ fn find_elixir_def_call<'tree>(
     source: &str,
     span: NormalizedSpan,
 ) -> Option<Node<'tree>> {
-    find_elixir_def_call_at_depth(node, source, span, 0)
+    find_elixir_def_call_at_depth(scope_start_node(node, span), source, span, 0)
 }
 
 fn find_elixir_def_call_at_depth<'tree>(
@@ -511,7 +532,7 @@ fn find_first_parameter_container<'tree>(
     span: NormalizedSpan,
     config: ComplexityLanguageConfig,
 ) -> Option<Node<'tree>> {
-    find_first_parameter_container_at_depth(node, span, config, 0)
+    find_first_parameter_container_at_depth(scope_start_node(node, span), span, config, 0)
 }
 
 fn find_first_parameter_container_at_depth<'tree>(
@@ -1286,5 +1307,71 @@ fn merge_spans(left: Option<NormalizedSpan>, right: NormalizedSpan) -> Normalize
             end_byte: existing.end_byte.max(right.end_byte),
         },
         None => right,
+    }
+}
+
+#[cfg(test)]
+mod scope_start_node_tests {
+    use super::*;
+    use tree_sitter::Parser;
+
+    #[test]
+    fn scope_start_node_matches_full_root_walk_for_ruby_and_rust() {
+        let cases = [
+            (
+                "rust",
+                "fn outer(a: i32, b: i32) -> i32 {\n    if a > 0 {\n        for i in 0..b { if i > 2 { return i; } }\n    }\n    0\n}\n",
+            ),
+            (
+                "ruby",
+                "def check(x, y)\n  if x > 0\n    while y > 0\n      y -= 1\n    end\n  end\nend\n",
+            ),
+        ];
+        for (lang, source) in cases {
+            let mut parser = Parser::new();
+            parser
+                .set_language(&crate::language::get_tree_sitter_language(lang).unwrap())
+                .unwrap();
+            let tree = parser.parse(source, None).unwrap();
+            let root = tree.root_node();
+            let config = config_for_language(lang).unwrap();
+            let extracted = crate::pipeline::extract_canonical_for_language_at(
+                lang,
+                if lang == "rust" { "a.rs" } else { "a.rb" },
+                source,
+                std::path::Path::new("."),
+                crate::ExtractionLevel::Full,
+            )
+            .unwrap();
+            assert!(!extracted.symbols.is_empty());
+            for symbol in &extracted.symbols {
+                let span = complexity_span_for_symbol(lang, root, symbol, config);
+                let mut from_root = ComplexityStats::default();
+                collect_stats(
+                    lang,
+                    root,
+                    source,
+                    span,
+                    config,
+                    NestingDepth(0),
+                    0,
+                    &mut from_root,
+                );
+                let mut from_scoped = ComplexityStats::default();
+                collect_stats(
+                    lang,
+                    scope_start_node(root, span),
+                    source,
+                    span,
+                    config,
+                    NestingDepth(0),
+                    0,
+                    &mut from_scoped,
+                );
+                assert_eq!(from_scoped.decision_count, from_root.decision_count);
+                assert_eq!(from_scoped.loop_count, from_root.loop_count);
+                assert_eq!(from_scoped.max_nesting_depth, from_root.max_nesting_depth);
+            }
+        }
     }
 }
