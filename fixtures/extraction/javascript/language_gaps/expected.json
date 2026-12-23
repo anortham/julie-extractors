@@ -4276,7 +4276,10 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "arg_count": 2
+        "arg_count": 2,
+        "literal_arguments": {
+          "0": "counter"
+        }
       }
     },
     {
@@ -5170,7 +5173,10 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "arg_count": 1
+        "arg_count": 1,
+        "literal_arguments": {
+          "0": "express"
+        }
       }
     },
     {
@@ -5189,7 +5195,10 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "arg_count": 1
+        "arg_count": 1,
+        "literal_arguments": {
+          "0": "express"
+        }
       }
     },
     {
@@ -5208,7 +5217,10 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "arg_count": 1
+        "arg_count": 1,
+        "literal_arguments": {
+          "0": "mocha"
+        }
       }
     },
     {
@@ -5227,7 +5239,10 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "arg_count": 1
+        "arg_count": 1,
+        "literal_arguments": {
+          "0": "after"
+        }
       }
     },
     {
@@ -5554,7 +5569,10 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "arg_count": 2
+        "arg_count": 2,
+        "literal_arguments": {
+          "0": "load"
+        }
       }
     },
     {

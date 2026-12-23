@@ -1026,7 +1026,10 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "arg_count": 1
+        "arg_count": 1,
+        "literal_arguments": {
+          "0": "worker-run"
+        }
       }
     },
     {

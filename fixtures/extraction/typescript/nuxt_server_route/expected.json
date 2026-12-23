@@ -147,7 +147,10 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "arg_count": 2
+        "arg_count": 2,
+        "literal_arguments": {
+          "1": "id"
+        }
       }
     },
     {
