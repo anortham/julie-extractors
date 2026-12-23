@@ -21,6 +21,11 @@ pub(crate) fn enrich(language: &str, tree: &Tree, source: &str, identifiers: &mu
 
     let root = tree.root_node();
     for identifier in identifiers.iter_mut() {
+        if matches!(language, "javascript" | "typescript")
+            && grammar_language(&identifier.language) == language
+        {
+            dispatch_metadata(root, source.as_bytes(), identifier);
+        }
         if identifier.kind != IdentifierKind::Call
             || grammar_language(&identifier.language) != language
         {
@@ -39,6 +44,114 @@ pub(crate) fn enrich(language: &str, tree: &Tree, source: &str, identifiers: &mu
             metadata.insert("arg_spread".to_string(), true.into());
         }
     }
+}
+
+fn dispatch_metadata(root: Node<'_>, source: &[u8], identifier: &mut Identifier) {
+    let start = identifier.start_byte as usize;
+    let end = identifier.end_byte as usize;
+    let Some(node) = root.named_descendant_for_byte_range(start, end) else {
+        return;
+    };
+    if node.kind() != "identifier" || node.byte_range() != (start..end) {
+        return;
+    }
+    let Some(parent) = node.parent() else { return };
+    if parent.kind() == "subscript_expression"
+        && parent.child_by_field_name("object") == Some(node)
+        && let Some(parameter) = dispatch_parameter(parent, source)
+    {
+        identifier
+            .metadata
+            .get_or_insert_with(HashMap::new)
+            .insert("dispatch_parameter".into(), parameter);
+    }
+    if identifier.kind != IdentifierKind::Call
+        || parent.kind() != "call_expression"
+        || parent.child_by_field_name("function") != Some(node)
+        || parent.has_error()
+    {
+        return;
+    }
+    let Some(args) = parent.child_by_field_name("arguments") else {
+        return;
+    };
+    let mut literals = serde_json::Map::new();
+    let mut cursor = args.walk();
+    for (index, arg) in args
+        .named_children(&mut cursor)
+        .filter(|n| !n.is_extra())
+        .take(16)
+        .enumerate()
+    {
+        if arg.kind() == "spread_element" {
+            break;
+        }
+        if arg.kind() == "string"
+            && arg.end_byte() - arg.start_byte() <= 66
+            && let Ok(text) = arg.utf8_text(source)
+            && let Some(key) = text.get(1..text.len().saturating_sub(1))
+            && !key.is_empty()
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            literals.insert(index.to_string(), key.into());
+        }
+    }
+    if !literals.is_empty() {
+        identifier
+            .metadata
+            .get_or_insert_with(HashMap::new)
+            .insert("literal_arguments".into(), literals.into());
+    }
+}
+
+fn dispatch_parameter(subscript: Node<'_>, source: &[u8]) -> Option<serde_json::Value> {
+    let index = subscript.child_by_field_name("index")?;
+    let call = subscript.parent()?;
+    if index.kind() != "identifier"
+        || call.kind() != "call_expression"
+        || call.child_by_field_name("function")? != subscript
+    {
+        return None;
+    }
+    let name = index.utf8_text(source).ok()?;
+    let mut function = call.parent()?;
+    if function.kind() == "return_statement" {
+        let block = function.parent()?;
+        if block.kind() != "statement_block" || block.named_child_count() != 1 {
+            return None;
+        }
+        function = block.parent()?;
+    }
+    if !matches!(
+        function.kind(),
+        "function_declaration" | "function_expression" | "arrow_function"
+    ) || function.has_error()
+    {
+        return None;
+    }
+    let parameters = function.child_by_field_name("parameters")?;
+    let mut cursor = parameters.walk();
+    for (position, item) in parameters
+        .named_children(&mut cursor)
+        .filter(|n| !n.is_extra())
+        .take(16)
+        .enumerate()
+    {
+        let parameter = if item.kind() == "required_parameter" {
+            item.child_by_field_name("pattern")?
+        } else {
+            item
+        };
+        if parameter.kind() != "identifier" {
+            return None;
+        }
+        if parameter.utf8_text(source).ok()? == name {
+            return Some(serde_json::json!({"name":name,"position":position}));
+        }
+    }
+    None
 }
 
 fn grammar_language(language: &str) -> &str {

@@ -2261,3 +2261,39 @@ fn nested_calls_stay_fast() {
         );
     }
 }
+
+#[test]
+fn ecmascript_dispatch_facts_keep_literal_arguments_and_the_lookup_parameter_separate() {
+    for language in ["javascript", "jsx", "typescript", "tsx"] {
+        let source = "const table = { pdf: format, csv: format };\nfunction route(key) { return table[key](); }\nroute('pdf'); route(other); route('csv');";
+        let result = extract_canonical_for_language_at(
+            language,
+            &format!("sample.{language}"),
+            source,
+            Path::new("."),
+            ExtractionLevel::Full,
+        )
+        .unwrap();
+        let metadata = |name: &str, key: &str| {
+            result
+                .identifiers
+                .iter()
+                .filter(|i| i.name == name)
+                .filter_map(|i| i.metadata.as_ref()?.get(key).cloned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            metadata("table", "dispatch_parameter"),
+            vec![serde_json::json!({"name":"key","position":0})],
+            "{language}"
+        );
+        assert_eq!(
+            metadata("route", "literal_arguments"),
+            vec![
+                serde_json::json!({"0":"pdf"}),
+                serde_json::json!({"0":"csv"})
+            ],
+            "{language}"
+        );
+    }
+}
