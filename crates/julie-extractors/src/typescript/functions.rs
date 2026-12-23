@@ -398,6 +398,41 @@ pub(super) fn extract_variable(
     Some(symbol)
 }
 
+fn commonjs_source(extractor: &TypeScriptExtractor, decl: Node) -> Option<String> {
+    let call = decl.child_by_field_name("value")?;
+    let callee = call.child_by_field_name("function")?;
+    let args = call.child_by_field_name("arguments")?;
+    let literal = args.named_child(0)?;
+    if call.kind() != "call_expression"
+        || call.has_error()
+        || callee.kind() != "identifier"
+        || extractor.base().get_node_text(&callee) != "require"
+        || args.named_child_count() != 1
+        || literal.kind() != "string"
+    {
+        return None;
+    }
+    let text = extractor.base().get_node_text(&literal);
+    let path = text.get(1..text.len().checked_sub(1)?)?;
+    (!path.is_empty() && !path.contains('\\')).then(|| path.to_owned())
+}
+
+fn commonjs_key<'a>(pattern: Node<'a>, binding: Node<'a>) -> Option<Node<'a>> {
+    let parent = binding.parent()?;
+    if parent == pattern && binding.kind() == "shorthand_property_identifier_pattern" {
+        return Some(binding);
+    }
+    if parent.kind() != "pair_pattern"
+        || parent.parent() != Some(pattern)
+        || parent.child_by_field_name("value")? != binding
+    {
+        return None;
+    }
+    parent
+        .child_by_field_name("key")
+        .filter(|n| n.kind() == "property_identifier")
+}
+
 /// One variable per name a destructuring declarator binds:
 /// `const { users, loading: busy = false, ...rest } = store` binds `users`,
 /// `busy`, and `rest`. Each symbol spans its binding name.
@@ -436,6 +471,7 @@ pub(super) fn extract_destructured_variables(
         "object"
     };
 
+    let source = commonjs_source(extractor, node);
     let mut bindings = Vec::new();
     collect_pattern_bindings(pattern, &mut bindings);
     bindings
@@ -450,10 +486,23 @@ pub(super) fn extract_destructured_variables(
             if is_rest {
                 metadata.insert("isRestParameter".to_string(), true.into());
             }
+            let kind = if let Some(source) = &source
+                && let Some(key) = commonjs_key(pattern, binding)
+            {
+                metadata.insert("source".into(), source.clone().into());
+                metadata.insert(
+                    "importedName".into(),
+                    extractor.base().get_node_text(&key).into(),
+                );
+                metadata.insert("isCommonJS".into(), true.into());
+                SymbolKind::Import
+            } else {
+                SymbolKind::Variable
+            };
             extractor.base_mut().create_symbol(
                 &binding,
                 name,
-                SymbolKind::Variable,
+                kind,
                 SymbolOptions {
                     signature: Some(signature.clone()),
                     parent_id: parent_id.map(str::to_string),

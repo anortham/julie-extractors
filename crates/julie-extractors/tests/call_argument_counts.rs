@@ -2377,3 +2377,31 @@ fn dispatch_entries_require_static_unique_keys() {
         }
     }
 }
+
+#[test]
+fn typescript_commonjs_requires_a_direct_literal_and_a_top_level_key() {
+    for language in ["typescript", "tsx"] {
+        let src = "const {format, read: load, nested: {skip}, ...rest} = require('./codec');\nconst {dynamic} = require(name);\nconst {fake} = other('./codec');";
+        let result = extract_canonical_for_language_at(
+            language,
+            &format!("sample.{language}"),
+            src,
+            Path::new("."),
+            ExtractionLevel::Full,
+        )
+        .unwrap();
+        let names = result
+            .symbols
+            .iter()
+            .filter_map(|s| {
+                let m = s.metadata.as_ref()?;
+                if m.get("isCommonJS")?.as_bool() != Some(true) {
+                    return None;
+                }
+                assert_eq!(m["source"], "./codec");
+                Some((s.name.as_str(), m["importedName"].as_str().unwrap()))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(names, [("format", "format"), ("load", "read")]);
+    }
+}
