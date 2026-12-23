@@ -84,6 +84,21 @@ artifacts and both dumps for inspection), `--max-diff-rows <n>`.
 In CI, the `Extractor Compatibility` job downloads the latest published release for
 `x86_64-unknown-linux-gnu` and runs the same command.
 
+## 3.16.0
+
+classification: compatible
+
+SQLite schema 9, report schema 3, extraction contract 4 and identity epoch 10 stay unchanged.
+Rebuild indexes to use the new facts.
+
+- JavaScript, JSX, TypeScript and TSX record literal call arguments and direct dispatch through a parameter.
+  Static constant tables record unique keys, source lines and values in `dispatch_entries`.
+  Computed keys, spreads and duplicate keys do not qualify.
+- TypeScript and TSX classify direct object bindings from a literal CommonJS `require` as imports.
+  The metadata preserves the source and the imported name, including aliases.
+- Python marks `__new__` with `returns_allocation` when every return keeps the same allocated local.
+  This describes source syntax. A custom base allocator can still change runtime behavior.
+
 ## 3.15.0
 
 classification: compatible
