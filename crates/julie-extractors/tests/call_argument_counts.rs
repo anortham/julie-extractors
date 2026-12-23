@@ -2297,3 +2297,83 @@ fn ecmascript_dispatch_facts_keep_literal_arguments_and_the_lookup_parameter_sep
         );
     }
 }
+
+#[test]
+fn allocation_requires_the_same_local_on_every_return() {
+    for (body, expected) in [
+        (
+            "item = super(Thing, cls).__new__(cls)\n        if flag: return item\n        item.amount = 2\n        return item",
+            true,
+        ),
+        ("item = object.__new__(cls)\n        return item", true),
+        (
+            "item = super().__new__(cls)\n        item = Other()\n        return item",
+            false,
+        ),
+        (
+            "item = super().__new__(cls)\n        if flag: return Other()\n        return item",
+            false,
+        ),
+        (
+            "item = super().__new__(cls)\n        yield item\n        return item",
+            false,
+        ),
+        (
+            "item = super().__new__(cls)\n        if flag: return item",
+            false,
+        ),
+    ] {
+        let source = format!("class Thing:\n    def __new__(cls, flag):\n        {body}\n");
+        let result = extract_canonical_for_language_at(
+            "python",
+            "thing.py",
+            &source,
+            Path::new("."),
+            ExtractionLevel::Full,
+        )
+        .unwrap();
+        let constructor = result.symbols.iter().find(|s| s.name == "__new__").unwrap();
+        assert_eq!(
+            constructor
+                .metadata
+                .as_ref()
+                .unwrap()
+                .contains_key("returns_allocation"),
+            expected,
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn dispatch_entries_require_static_unique_keys() {
+    for language in ["javascript", "jsx", "typescript", "tsx"] {
+        for (literal, expected) in [
+            ("hot: format, cold: v => v", true),
+            ("hot: format, hot: other", false),
+            ("hot: format, ...extra", false),
+            ("[hot]: format", false),
+        ] {
+            let source = format!(
+                "const table = {{ {literal} }};\nfunction route(key) {{ return table[key](); }}"
+            );
+            let result = extract_canonical_for_language_at(
+                language,
+                &format!("sample.{language}"),
+                &source,
+                Path::new("."),
+                ExtractionLevel::Full,
+            )
+            .unwrap();
+            let table = result.symbols.iter().find(|s| s.name == "table").unwrap();
+            let entries = table
+                .metadata
+                .as_ref()
+                .and_then(|m| m.get("dispatch_entries"));
+            assert_eq!(entries.is_some(), expected, "{language} {literal}");
+            if let Some(entries) = entries {
+                assert_eq!(entries["cold"]["value"], "v => v");
+            }
+        }
+    }
+}

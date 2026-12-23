@@ -78,6 +78,13 @@ pub fn extract_function(extractor: &mut PythonExtractor, node: Node) -> Option<S
     let visibility = signatures::infer_visibility(&name);
 
     let mut metadata = HashMap::new();
+    if name == "__new__"
+        && !is_async
+        && decorators_list.is_empty()
+        && returns_allocation(extractor, node) == Some(true)
+    {
+        metadata.insert("returns_allocation".into(), true.into());
+    }
     metadata.insert("decorators".to_string(), serde_json::json!(decorators_list));
     metadata.insert("isAsync".to_string(), serde_json::json!(is_async));
     metadata.insert("returnType".to_string(), serde_json::json!(return_type));
@@ -218,4 +225,77 @@ fn is_property_decorator(decorators: &[String]) -> bool {
             || d.ends_with(".getter")
             || d.ends_with(".deleter")
     })
+}
+
+fn returns_allocation(extractor: &PythonExtractor, node: Node) -> Option<bool> {
+    let text = |n: Node| extractor.base().get_node_text(&n);
+    let class = node.parent()?.parent()?;
+    if class.kind() != "class_definition" || node.has_error() {
+        return None;
+    }
+    let owner = text(class.child_by_field_name("name")?);
+    let first = node.child_by_field_name("parameters")?.named_child(0)?;
+    if first.kind() != "identifier" {
+        return None;
+    }
+    let cls = text(first);
+    let body = node.child_by_field_name("body")?;
+    let mut cursor = body.walk();
+    let mut statements = body.named_children(&mut cursor).filter(|n| !n.is_extra());
+    let mut init = statements.next()?;
+    if init.named_child(0)?.kind() == "string" {
+        init = statements.next()?;
+    }
+    let assignment = init.named_child(0)?;
+    if init.kind() != "expression_statement"
+        || assignment.kind() != "assignment"
+        || statements.last()?.kind() != "return_statement"
+    {
+        return None;
+    }
+    let target = assignment.child_by_field_name("left")?;
+    let value = assignment.child_by_field_name("right")?;
+    if target.kind() != "identifier" || value.kind() != "call" {
+        return None;
+    }
+    let local = text(target);
+    let allocation = text(value).split_whitespace().collect::<String>();
+    if local == cls
+        || ![
+            format!("object.__new__({cls})"),
+            format!("super().__new__({cls})"),
+            format!("super({owner},{cls}).__new__({cls})"),
+        ]
+        .contains(&allocation)
+    {
+        return None;
+    }
+    let mut pending = vec![body];
+    while let Some(n) = pending.pop() {
+        match n.kind() {
+            "yield"
+            | "function_definition"
+            | "class_definition"
+            | "lambda"
+            | "global_statement"
+            | "nonlocal_statement" => return None,
+            "return_statement"
+                if n.named_child(0)?.kind() != "identifier" || text(n.named_child(0)?) != local =>
+            {
+                return None;
+            }
+            "identifier" if n != target && text(n) == local => {
+                let parent = n.parent()?;
+                if parent.kind() != "return_statement"
+                    && !(parent.kind() == "attribute"
+                        && parent.child_by_field_name("object") == Some(n))
+                {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+        pending.extend(n.named_children(&mut n.walk()));
+    }
+    Some(true)
 }

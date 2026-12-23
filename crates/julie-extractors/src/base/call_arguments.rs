@@ -825,3 +825,84 @@ fn kotlin_trailing_lambdas(call: Node<'_>, source: &[u8]) -> Option<usize> {
         }
     }
 }
+
+pub(crate) fn dispatch_tables(
+    tree: &Tree,
+    source: &str,
+    ids: &[Identifier],
+    symbols: &mut [crate::base::Symbol],
+) {
+    let mut tables: HashMap<&str, Option<serde_json::Value>> = ids
+        .iter()
+        .filter(|i| {
+            i.metadata
+                .as_ref()
+                .is_some_and(|m| m.contains_key("dispatch_parameter"))
+        })
+        .map(|i| (i.name.as_str(), None))
+        .collect();
+    if tables.is_empty() {
+        return;
+    }
+    let root = tree.root_node();
+    for stmt in root.named_children(&mut root.walk()) {
+        if stmt.kind() != "lexical_declaration"
+            || stmt.child(0).is_none_or(|n| n.kind() != "const")
+            || stmt.has_error()
+        {
+            continue;
+        }
+        for decl in stmt.named_children(&mut stmt.walk()) {
+            if let Some(name) = decl
+                .child_by_field_name("name")
+                .and_then(|n| n.utf8_text(source.as_bytes()).ok())
+                && let Some(entries) = tables.get_mut(name)
+            {
+                *entries = static_entries(decl, source.as_bytes());
+            }
+        }
+    }
+    for symbol in symbols {
+        if symbol.parent_id.is_none()
+            && let Some(Some(entries)) = tables.get_mut(symbol.name.as_str())
+        {
+            symbol
+                .metadata
+                .get_or_insert_with(HashMap::new)
+                .insert("dispatch_entries".into(), entries.take());
+        }
+    }
+}
+
+fn static_entries(decl: Node, source: &[u8]) -> Option<serde_json::Value> {
+    let object = decl.child_by_field_name("value")?;
+    if object.kind() != "object"
+        || object.named_child_count() > 200
+        || object.end_byte() - object.start_byte() > 16384
+    {
+        return None;
+    }
+    let mut entries = serde_json::Map::new();
+    for pair in object
+        .named_children(&mut object.walk())
+        .filter(|n| !n.is_extra())
+    {
+        let key = pair.child_by_field_name("key")?;
+        let value = pair.child_by_field_name("value")?;
+        if pair.kind() != "pair"
+            || key.kind() != "property_identifier"
+            || !matches!(
+                value.kind(),
+                "identifier" | "arrow_function" | "function_expression"
+            )
+        {
+            return None;
+        }
+        let name = key.utf8_text(source).ok()?;
+        if name == "__proto__" || entries.contains_key(name) {
+            return None;
+        }
+        entries.insert(name.into(),serde_json::json!({"line":key.start_position().row+1,"end":value.end_position().row+1,"value":value.utf8_text(source).ok()?}));
+    }
+    Some(entries.into())
+}

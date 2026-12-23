@@ -936,6 +936,14 @@ pub fn extract_for_language_at(
     crate::base::receiver_metadata::enrich(language, tree, content, &mut results.identifiers);
     if level.includes_references() {
         crate::base::call_arguments::enrich(language, tree, content, &mut results.identifiers);
+        if matches!(language, "javascript" | "jsx" | "typescript" | "tsx") {
+            crate::base::call_arguments::dispatch_tables(
+                tree,
+                content,
+                &results.identifiers,
+                &mut results.symbols,
+            );
+        }
         let argument_types = match language {
             "csharp" => Some(crate::csharp::argument_types::enrich as ArgumentTypes),
             "java" => Some(crate::java::argument_types::enrich as ArgumentTypes),
