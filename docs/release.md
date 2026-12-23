@@ -192,10 +192,12 @@ Historical v0.1.0 dogfood evidence: `docs/release-evidence/v0.1.0-dogfood.md`.
 Historical v0.1.0 release-candidate audit evidence:
 `docs/release-evidence/2026-06-01-v0-1-0-release-candidate-audit.md`.
 
-Current published release: `v3.15.0`.
+Current published release: `v3.16.0`.
 
 Current release notes and published evidence:
 
+- `docs/release-notes/v3.16.0.md`
+- `docs/release-evidence/2026-12-23-v3-16-0-release.md`
 - `docs/release-notes/v3.15.0.md`
 - `docs/release-evidence/2026-12-23-v3-15-0-release.md`
 - `docs/release-notes/v3.14.0.md`
