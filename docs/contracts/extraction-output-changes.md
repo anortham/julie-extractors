@@ -84,6 +84,26 @@ artifacts and both dumps for inspection), `--max-diff-rows <n>`.
 In CI, the `Extractor Compatibility` job downloads the latest published release for
 `x86_64-unknown-linux-gnu` and runs the same command.
 
+## Unreleased
+
+classification: compatible
+
+`sql-administration-syntax-v1` moves the vendored SQL grammar to
+`0.4.2-julie.2`. These forms parsed with errors before and now parse cleanly:
+
+- `SET IDENTITY_INSERT`, `SET QUOTED_IDENTIFIER` and similar `SET` options, and
+  `SET TRANSACTION ISOLATION LEVEL`
+- `GRANT`, `DENY` and `REVOKE`
+- `CHECK` constraints that use `BETWEEN`, `COLLATE` or a single value, and
+  `ALTER TABLE ... WITH CHECK ADD CONSTRAINT`
+- `COLLATE` and `AT TIME ZONE` expressions
+- `IF` inside an open `BEGIN TRANSACTION`, and `END;` after an `IF` block
+
+A file with one of these forms can gain table, column, constraint and index
+rows that error recovery dropped, and loses the matching `parse_diagnostics`
+rows. SQLite schema 9 and extraction contract 4 are unchanged. Rescan existing
+artifacts with `--force`.
+
 ## 3.16.0
 
 classification: compatible

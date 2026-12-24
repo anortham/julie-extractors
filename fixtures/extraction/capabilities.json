@@ -7728,6 +7728,11 @@
           "name": "tsql_coverage_regressions",
           "source": "fixtures/extraction/sql/tsql_coverage_regressions/source.sql",
           "expected": "fixtures/extraction/sql/tsql_coverage_regressions/expected.json"
+        },
+        {
+          "name": "tsql_administration",
+          "source": "fixtures/extraction/sql/tsql_administration/source.sql",
+          "expected": "fixtures/extraction/sql/tsql_administration/expected.json"
         }
       ],
       "target_capabilities": {

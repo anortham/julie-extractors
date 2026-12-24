@@ -373,6 +373,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -386,6 +390,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -1659,6 +1667,10 @@
           "named": true
         },
         {
+          "type": "keyword_check",
+          "named": true
+        },
+        {
           "type": "keyword_disable",
           "named": true
         },
@@ -1687,6 +1699,10 @@
           "named": true
         },
         {
+          "type": "keyword_nocheck",
+          "named": true
+        },
+        {
           "type": "keyword_only",
           "named": true
         },
@@ -1700,6 +1716,10 @@
         },
         {
           "type": "keyword_table",
+          "named": true
+        },
+        {
+          "type": "keyword_with",
           "named": true
         },
         {
@@ -1720,6 +1740,10 @@
         },
         {
           "type": "set_schema",
+          "named": true
+        },
+        {
+          "type": "toggle_constraint",
           "named": true
         }
       ]
@@ -2118,6 +2142,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -2131,6 +2159,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -2353,6 +2385,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -2366,6 +2402,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -2444,6 +2484,210 @@
     }
   },
   {
+    "type": "at_time_zone_expression",
+    "named": true,
+    "fields": {
+      "expression": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "array",
+            "named": true
+          },
+          {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
+            "type": "between_expression",
+            "named": true
+          },
+          {
+            "type": "binary_expression",
+            "named": true
+          },
+          {
+            "type": "case",
+            "named": true
+          },
+          {
+            "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
+            "named": true
+          },
+          {
+            "type": "exists",
+            "named": true
+          },
+          {
+            "type": "field",
+            "named": true
+          },
+          {
+            "type": "interval",
+            "named": true
+          },
+          {
+            "type": "invocation",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "literal",
+            "named": true
+          },
+          {
+            "type": "next_value_expression",
+            "named": true
+          },
+          {
+            "type": "object_id",
+            "named": true
+          },
+          {
+            "type": "parameter",
+            "named": true
+          },
+          {
+            "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "subquery",
+            "named": true
+          },
+          {
+            "type": "subscript",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "window_function",
+            "named": true
+          }
+        ]
+      },
+      "zone": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "array",
+            "named": true
+          },
+          {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
+            "type": "between_expression",
+            "named": true
+          },
+          {
+            "type": "binary_expression",
+            "named": true
+          },
+          {
+            "type": "case",
+            "named": true
+          },
+          {
+            "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
+            "named": true
+          },
+          {
+            "type": "exists",
+            "named": true
+          },
+          {
+            "type": "field",
+            "named": true
+          },
+          {
+            "type": "interval",
+            "named": true
+          },
+          {
+            "type": "invocation",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "literal",
+            "named": true
+          },
+          {
+            "type": "next_value_expression",
+            "named": true
+          },
+          {
+            "type": "object_id",
+            "named": true
+          },
+          {
+            "type": "parameter",
+            "named": true
+          },
+          {
+            "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "subquery",
+            "named": true
+          },
+          {
+            "type": "subscript",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "window_function",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "keyword_at",
+          "named": true
+        },
+        {
+          "type": "keyword_time",
+          "named": true
+        },
+        {
+          "type": "keyword_zone",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "begin_end_block",
     "named": true,
     "fields": {},
@@ -2491,6 +2735,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -2504,6 +2752,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -2573,6 +2825,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -2586,6 +2842,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -2655,6 +2915,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -2668,6 +2932,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -2827,6 +3095,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -2840,6 +3112,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -3019,6 +3295,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -3032,6 +3312,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -3160,6 +3444,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -3173,6 +3461,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -3287,6 +3579,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -3300,6 +3596,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -3374,6 +3674,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -3403,6 +3707,10 @@
         },
         {
           "type": "char",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -3752,6 +4060,122 @@
     }
   },
   {
+    "type": "collate_expression",
+    "named": true,
+    "fields": {
+      "collation": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "expression": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "array",
+            "named": true
+          },
+          {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
+            "type": "between_expression",
+            "named": true
+          },
+          {
+            "type": "binary_expression",
+            "named": true
+          },
+          {
+            "type": "case",
+            "named": true
+          },
+          {
+            "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
+            "named": true
+          },
+          {
+            "type": "exists",
+            "named": true
+          },
+          {
+            "type": "field",
+            "named": true
+          },
+          {
+            "type": "interval",
+            "named": true
+          },
+          {
+            "type": "invocation",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "literal",
+            "named": true
+          },
+          {
+            "type": "next_value_expression",
+            "named": true
+          },
+          {
+            "type": "object_id",
+            "named": true
+          },
+          {
+            "type": "parameter",
+            "named": true
+          },
+          {
+            "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "subquery",
+            "named": true
+          },
+          {
+            "type": "subscript",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          },
+          {
+            "type": "window_function",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "keyword_collate",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "column",
     "named": true,
     "fields": {
@@ -3812,6 +4236,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -3825,6 +4253,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -4127,6 +4559,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -4140,6 +4576,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -4533,11 +4973,51 @@
       "required": true,
       "types": [
         {
+          "type": "array",
+          "named": true
+        },
+        {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
+          "type": "between_expression",
+          "named": true
+        },
+        {
           "type": "binary_expression",
           "named": true
         },
         {
+          "type": "case",
+          "named": true
+        },
+        {
+          "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
+          "named": true
+        },
+        {
+          "type": "exists",
+          "named": true
+        },
+        {
+          "type": "field",
+          "named": true
+        },
+        {
           "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "interval",
+          "named": true
+        },
+        {
+          "type": "invocation",
           "named": true
         },
         {
@@ -4637,7 +5117,19 @@
           "named": true
         },
         {
+          "type": "list",
+          "named": true
+        },
+        {
           "type": "literal",
+          "named": true
+        },
+        {
+          "type": "next_value_expression",
+          "named": true
+        },
+        {
+          "type": "object_id",
           "named": true
         },
         {
@@ -4646,6 +5138,30 @@
         },
         {
           "type": "ordered_columns",
+          "named": true
+        },
+        {
+          "type": "parameter",
+          "named": true
+        },
+        {
+          "type": "parenthesized_expression",
+          "named": true
+        },
+        {
+          "type": "subquery",
+          "named": true
+        },
+        {
+          "type": "subscript",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "window_function",
           "named": true
         }
       ]
@@ -5509,6 +6025,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -5522,6 +6042,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -6337,6 +6861,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -6350,6 +6878,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -6945,6 +7477,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -6958,6 +7494,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -7922,6 +8462,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -7935,6 +8479,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -8069,6 +8617,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -8082,6 +8634,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -8727,6 +9283,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -8740,6 +9300,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -9404,6 +9968,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -9417,6 +9985,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -9499,6 +10071,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -9512,6 +10088,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -9631,6 +10211,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -9644,6 +10228,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -9845,6 +10433,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -9858,6 +10450,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -10252,6 +10848,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -10265,6 +10865,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -10530,6 +11134,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -10543,6 +11151,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -10676,6 +11288,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -10689,6 +11305,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -10828,6 +11448,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -10841,6 +11465,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -11062,11 +11690,47 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
+          "type": "between_expression",
+          "named": true
+        },
+        {
+          "type": "binary_expression",
+          "named": true
+        },
+        {
+          "type": "case",
+          "named": true
+        },
+        {
           "type": "cast",
           "named": true
         },
         {
+          "type": "collate_expression",
+          "named": true
+        },
+        {
+          "type": "exists",
+          "named": true
+        },
+        {
+          "type": "field",
+          "named": true
+        },
+        {
+          "type": "interval",
+          "named": true
+        },
+        {
           "type": "invocation",
+          "named": true
+        },
+        {
+          "type": "keyword_check",
           "named": true
         },
         {
@@ -11094,6 +11758,10 @@
           "named": true
         },
         {
+          "type": "keyword_unique",
+          "named": true
+        },
+        {
           "type": "list",
           "named": true
         },
@@ -11106,7 +11774,31 @@
           "named": true
         },
         {
+          "type": "object_id",
+          "named": true
+        },
+        {
+          "type": "parameter",
+          "named": true
+        },
+        {
+          "type": "parenthesized_expression",
+          "named": true
+        },
+        {
+          "type": "subquery",
+          "named": true
+        },
+        {
+          "type": "subscript",
+          "named": true
+        },
+        {
           "type": "unary_expression",
+          "named": true
+        },
+        {
+          "type": "window_function",
           "named": true
         }
       ]
@@ -11439,6 +12131,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -11452,6 +12148,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -11561,6 +12261,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -11574,6 +12278,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -11648,6 +12356,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -11661,6 +12373,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -11731,6 +12447,160 @@
     }
   },
   {
+    "type": "permission",
+    "named": true,
+    "fields": {
+      "column": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "permission_statement",
+    "named": true,
+    "fields": {
+      "class": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "grantor": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "principal": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "function_arguments",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "keyword_all",
+          "named": true
+        },
+        {
+          "type": "keyword_as",
+          "named": true
+        },
+        {
+          "type": "keyword_cascade",
+          "named": true
+        },
+        {
+          "type": "keyword_database",
+          "named": true
+        },
+        {
+          "type": "keyword_deny",
+          "named": true
+        },
+        {
+          "type": "keyword_for",
+          "named": true
+        },
+        {
+          "type": "keyword_from",
+          "named": true
+        },
+        {
+          "type": "keyword_function",
+          "named": true
+        },
+        {
+          "type": "keyword_grant",
+          "named": true
+        },
+        {
+          "type": "keyword_in",
+          "named": true
+        },
+        {
+          "type": "keyword_on",
+          "named": true
+        },
+        {
+          "type": "keyword_option",
+          "named": true
+        },
+        {
+          "type": "keyword_procedure",
+          "named": true
+        },
+        {
+          "type": "keyword_revoke",
+          "named": true
+        },
+        {
+          "type": "keyword_schema",
+          "named": true
+        },
+        {
+          "type": "keyword_sequence",
+          "named": true
+        },
+        {
+          "type": "keyword_table",
+          "named": true
+        },
+        {
+          "type": "keyword_to",
+          "named": true
+        },
+        {
+          "type": "keyword_type",
+          "named": true
+        },
+        {
+          "type": "keyword_with",
+          "named": true
+        },
+        {
+          "type": "object_reference",
+          "named": true
+        },
+        {
+          "type": "permission",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "print_statement",
     "named": true,
     "fields": {},
@@ -11740,6 +12610,10 @@
       "types": [
         {
           "type": "array",
+          "named": true
+        },
+        {
+          "type": "at_time_zone_expression",
           "named": true
         },
         {
@@ -11756,6 +12630,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -12018,6 +12896,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -12031,6 +12913,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -12380,6 +13266,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -12393,6 +13283,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -12449,6 +13343,10 @@
         },
         {
           "type": "keyword_deferred",
+          "named": true
+        },
+        {
+          "type": "keyword_identity_insert",
           "named": true
         },
         {
@@ -12596,6 +13494,10 @@
           "named": true
         },
         {
+          "type": "tsql_option_name",
+          "named": true
+        },
+        {
           "type": "unary_expression",
           "named": true
         },
@@ -12692,6 +13594,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -12705,6 +13611,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -12829,6 +13739,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -12842,6 +13756,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -13317,6 +14235,10 @@
           "named": true
         },
         {
+          "type": "permission_statement",
+          "named": true
+        },
+        {
           "type": "print_statement",
           "named": true
         },
@@ -13612,6 +14534,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -13625,6 +14551,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -13807,6 +14737,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -13820,6 +14754,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -13889,6 +14827,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -13902,6 +14844,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -13971,6 +14917,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -13984,6 +14934,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -14053,6 +15007,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -14066,6 +15024,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -14402,6 +15364,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -14415,6 +15381,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -14648,6 +15618,37 @@
     }
   },
   {
+    "type": "toggle_constraint",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "keyword_all",
+          "named": true
+        },
+        {
+          "type": "keyword_check",
+          "named": true
+        },
+        {
+          "type": "keyword_constraint",
+          "named": true
+        },
+        {
+          "type": "keyword_nocheck",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "top_clause",
     "named": true,
     "fields": {},
@@ -14690,6 +15691,10 @@
       "multiple": true,
       "required": true,
       "types": [
+        {
+          "type": "if_statement",
+          "named": true
+        },
         {
           "type": "keyword_begin",
           "named": true
@@ -14813,6 +15818,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "tsql_option_name",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "tsql_output_clause",
@@ -15097,6 +16107,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -15110,6 +16124,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -15246,6 +16264,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -15259,6 +16281,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -15441,6 +16467,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -15470,6 +16500,10 @@
         },
         {
           "type": "char",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -15837,6 +16871,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -15850,6 +16888,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -15924,6 +16966,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -15937,6 +16983,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -16163,6 +17213,10 @@
             "named": true
           },
           {
+            "type": "at_time_zone_expression",
+            "named": true
+          },
+          {
             "type": "between_expression",
             "named": true
           },
@@ -16176,6 +17230,10 @@
           },
           {
             "type": "cast",
+            "named": true
+          },
+          {
+            "type": "collate_expression",
             "named": true
           },
           {
@@ -16261,6 +17319,10 @@
           "named": true
         },
         {
+          "type": "at_time_zone_expression",
+          "named": true
+        },
+        {
           "type": "between_expression",
           "named": true
         },
@@ -16274,6 +17336,10 @@
         },
         {
           "type": "cast",
+          "named": true
+        },
+        {
+          "type": "collate_expression",
           "named": true
         },
         {
@@ -16665,6 +17731,10 @@
     "named": true
   },
   {
+    "type": "keyword_at",
+    "named": true
+  },
+  {
     "type": "keyword_atomic",
     "named": true
   },
@@ -16945,6 +18015,10 @@
     "named": true
   },
   {
+    "type": "keyword_deny",
+    "named": true
+  },
+  {
     "type": "keyword_desc",
     "named": true
   },
@@ -17141,6 +18215,10 @@
     "named": true
   },
   {
+    "type": "keyword_grant",
+    "named": true
+  },
+  {
     "type": "keyword_group",
     "named": true
   },
@@ -17166,6 +18244,10 @@
   },
   {
     "type": "keyword_identity",
+    "named": true
+  },
+  {
+    "type": "keyword_identity_insert",
     "named": true
   },
   {
@@ -17402,6 +18484,10 @@
   },
   {
     "type": "keyword_no",
+    "named": true
+  },
+  {
+    "type": "keyword_nocheck",
     "named": true
   },
   {
@@ -17710,6 +18796,10 @@
   },
   {
     "type": "keyword_returns",
+    "named": true
+  },
+  {
+    "type": "keyword_revoke",
     "named": true
   },
   {

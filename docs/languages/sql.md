@@ -3,6 +3,10 @@
 `sql` handles `.sql` files with the `tree-sitter-sequel` grammar. One grammar
 covers the PostgreSQL, T-SQL, MySQL, and SQLite dialects.
 
+`GRANT`, `DENY`, `REVOKE`, `SET` options, and `[NO]CHECK CONSTRAINT` parse
+cleanly but give no rows of their own. The object they name is not recorded as
+a reference.
+
 ## Symbols
 
 - A table is a `class` symbol, a view or CTE an `interface` symbol, a

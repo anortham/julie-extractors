@@ -426,3 +426,106 @@ fn tsql_incomplete_inline_tvf_case_still_diagnostic() {
         "CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN SELECT CASE WHEN THEN 1 END;",
     );
 }
+
+#[test]
+fn tsql_session_options_parse_cleanly() {
+    for source in [
+        "SET IDENTITY_INSERT [dbo].[Categories] ON;",
+        "SET IDENTITY_INSERT dbo.Categories OFF;",
+        "SET QUOTED_IDENTIFIER ON;\nSET ANSI_NULLS ON;\nGO",
+        "SET ANSI_NULLS, QUOTED_IDENTIFIER, NOCOUNT OFF;",
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;",
+        "SET TRANSACTION ISOLATION LEVEL SNAPSHOT;",
+        "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE;",
+    ] {
+        assert_clean_parse(source, source);
+    }
+}
+
+#[test]
+fn permission_statements_parse_cleanly() {
+    for source in [
+        "GRANT SELECT, INSERT ON [app].[Events] TO [audit_role];\nDENY UPDATE, DELETE ON [app].[Events] TO [audit_role];",
+        "GRANT EXECUTE ON SCHEMA::dbo TO app_role WITH GRANT OPTION;",
+        "GRANT SELECT (Id, Name) ON OBJECT::dbo.Teams TO public, app_role;",
+        "GRANT VIEW DEFINITION TO app_role;",
+        "GRANT ALL PRIVILEGES ON DATABASE app TO admin_role;",
+        "GRANT admin_role TO app_user;",
+        "REVOKE GRANT OPTION FOR SELECT ON dbo.Teams FROM app_role CASCADE;",
+    ] {
+        assert_clean_parse(source, source);
+    }
+}
+
+#[test]
+fn check_constraint_predicates_parse_cleanly() {
+    for source in [
+        "CREATE TABLE dbo.T (Seconds int, CONSTRAINT CK_T CHECK (Seconds BETWEEN 5 AND 100), CONSTRAINT CK_U CHECK (ISJSON(Body) = 1));",
+        "CREATE TABLE dbo.T (Kind int, CONSTRAINT CK_T CHECK (Kind COLLATE Latin1_General_BIN2 IN (N'a', N'b')));",
+        "CREATE TABLE dbo.T (Id int CONSTRAINT CK_T CHECK (Id > 0), Code int CONSTRAINT UQ_T UNIQUE);",
+        "CREATE TABLE t (enabled boolean, CHECK (NOT enabled), CHECK ((enabled)));",
+    ] {
+        assert_clean_parse(source, source);
+    }
+}
+
+#[test]
+fn tsql_constraint_validation_options_parse_cleanly() {
+    for source in [
+        "ALTER TABLE dbo.T WITH CHECK ADD CONSTRAINT CK_T CHECK (Kind IN (N'a', N'b'));",
+        "ALTER TABLE dbo.T WITH NOCHECK ADD CONSTRAINT FK_T FOREIGN KEY (Id) REFERENCES dbo.U (Id);",
+        "ALTER TABLE dbo.T WITH CHECK CHECK CONSTRAINT ALL;",
+        "ALTER TABLE dbo.T NOCHECK CONSTRAINT CK_T, CK_U;",
+    ] {
+        assert_clean_parse(source, source);
+    }
+}
+
+#[test]
+fn collate_and_time_zone_expressions_parse_cleanly() {
+    for source in [
+        "SELECT Name COLLATE Latin1_General_BIN2 AS Name FROM t WHERE a = b COLLATE Latin1_General_BIN2 ORDER BY Name COLLATE Latin1_General_BIN2 DESC;",
+        "SELECT CAST((At AT TIME ZONE 'Central Standard Time') AT TIME ZONE 'UTC' AS datetime2) FROM t;",
+        "SELECT Created AT TIME ZONE @Zone AS Local FROM t WHERE Created AT TIME ZONE 'UTC' > @Since;",
+        "SELECT at.id FROM alerts at JOIN zones z ON z.id = at.id;",
+        "SELECT created at, total AS at FROM t;",
+        "SELECT at.id FROM (SELECT id FROM alerts) at;",
+        "CREATE TABLE t (at int, [At] datetime2, zone int);",
+    ] {
+        assert_clean_parse(source, source);
+    }
+}
+
+#[test]
+fn tsql_block_terminators_and_transaction_conditions_parse_cleanly() {
+    for source in [
+        "IF OBJECT_ID(N'dbo.T', N'U') IS NULL\nBEGIN\n    CREATE TABLE dbo.T (Id int);\nEND;\nGO",
+        "SET XACT_ABORT ON;\nBEGIN TRANSACTION;\nIF COL_LENGTH('dbo.T', 'Due') IS NULL\n    ALTER TABLE dbo.T ADD Due datetime2 NULL;\nIF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_T')\n    CREATE INDEX IX_T ON dbo.T (Due) WHERE Due IS NOT NULL;\nCOMMIT;\nGO",
+        "BEGIN; SELECT 1; COMMIT;",
+    ] {
+        assert_clean_parse(source, source);
+    }
+}
+
+#[test]
+fn malformed_administration_statements_still_diagnostic() {
+    for source in [
+        "SET IDENTITY_INSERT ON;",
+        "GRANT ON dbo.T TO app_role;",
+        "GRANT SELECT ON dbo.T;",
+        "ALTER TABLE dbo.T WITH CHECK;",
+        "CREATE TABLE t (a int, CONSTRAINT c CHECK (a BETWEEN 5));",
+        "SELECT a AT ZONE 'UTC';",
+        "BEGIN TRANSACTION; IF a = 1; COMMIT;",
+    ] {
+        assert_has_parse_diagnostic(source, source);
+    }
+}
+
+#[test]
+fn tsql_administration_fixture_parses_cleanly() {
+    assert_clean_parse(
+        "tsql_administration fixture",
+        include_str!("../../../../../fixtures/extraction/sql/tsql_administration/source.sql"),
+    );
+}

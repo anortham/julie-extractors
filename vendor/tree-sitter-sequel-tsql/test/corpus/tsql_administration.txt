@@ -1,0 +1,320 @@
+==================
+T-SQL session options
+==================
+
+SET IDENTITY_INSERT dbo.T ON;
+SET ANSI_NULLS, QUOTED_IDENTIFIER OFF;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+
+---
+
+(program
+  (statement
+    (set_statement
+      (keyword_set)
+      (keyword_identity_insert)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_on)))
+  (statement
+    (set_statement
+      (keyword_set)
+      (tsql_option_name)
+      (tsql_option_name)
+      (keyword_off)))
+  (statement
+    (set_statement
+      (keyword_set)
+      (keyword_transaction)
+      (keyword_isolation)
+      (keyword_level)
+      (keyword_read)
+      (keyword_committed))))
+
+==================
+Permission statements
+==================
+
+GRANT SELECT, INSERT ON dbo.T TO audit_role;
+DENY UPDATE ON SCHEMA::dbo TO audit_role;
+REVOKE GRANT OPTION FOR SELECT (Id) ON dbo.T FROM audit_role CASCADE;
+GRANT EXECUTE ON FUNCTION f(int) TO app_role;
+GRANT SELECT ON ALL TABLES IN SCHEMA app TO app_role;
+
+---
+
+(program
+  (statement
+    (permission_statement
+      (keyword_grant)
+      (permission)
+      (permission)
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_to)
+      (identifier)))
+  (statement
+    (permission_statement
+      (keyword_deny)
+      (permission)
+      (keyword_on)
+      (keyword_schema)
+      (object_reference
+        (identifier))
+      (keyword_to)
+      (identifier)))
+  (statement
+    (permission_statement
+      (keyword_revoke)
+      (keyword_grant)
+      (keyword_option)
+      (keyword_for)
+      (permission
+        (identifier))
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_from)
+      (identifier)
+      (keyword_cascade)))
+  (statement
+    (permission_statement
+      (keyword_grant)
+      (permission)
+      (keyword_on)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (int
+            (keyword_int))))
+      (keyword_to)
+      (identifier)))
+  (statement
+    (permission_statement
+      (keyword_grant)
+      (permission)
+      (keyword_on)
+      (keyword_all)
+      (identifier)
+      (keyword_in)
+      (keyword_schema)
+      (identifier)
+      (keyword_to)
+      (identifier))))
+
+==================
+Check constraints with BETWEEN and COLLATE
+==================
+
+CREATE TABLE dbo.T (
+  Id int CONSTRAINT CK_Id CHECK (Id > 0),
+  CONSTRAINT CK_Seconds CHECK (Seconds BETWEEN 5 AND 100),
+  CONSTRAINT CK_Kind CHECK (Kind COLLATE Latin1_General_BIN2 IN (N'a'))
+);
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (named_column_constraint
+            (keyword_constraint)
+            (identifier)
+            (keyword_check)
+            (binary_expression
+              (field
+                (identifier))
+              (literal))))
+        (constraints
+          (constraint
+            (keyword_constraint)
+            (identifier)
+            (keyword_check)
+            (between_expression
+              (field
+                (identifier))
+              (keyword_between)
+              (literal)
+              (keyword_and)
+              (literal)))
+          (constraint
+            (keyword_constraint)
+            (identifier)
+            (keyword_check)
+            (binary_expression
+              (collate_expression
+                (field
+                  (identifier))
+                (keyword_collate)
+                (identifier))
+              (keyword_in)
+              (list
+                (literal)))))))))
+
+==================
+T-SQL constraint validation options
+==================
+
+ALTER TABLE dbo.T WITH CHECK ADD CONSTRAINT CK_T CHECK (Id > 0);
+ALTER TABLE dbo.T NOCHECK CONSTRAINT CK_T;
+
+---
+
+(program
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_with)
+      (keyword_check)
+      (add_constraint
+        (keyword_add)
+        (keyword_constraint)
+        (identifier)
+        (constraint
+          (keyword_check)
+          (binary_expression
+            (field
+              (identifier))
+            (literal))))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (toggle_constraint
+        (keyword_nocheck)
+        (keyword_constraint)
+        (identifier)))))
+
+==================
+COLLATE and AT TIME ZONE bind tighter than comparison
+==================
+
+SELECT a FROM t WHERE a = b COLLATE X AND c AT TIME ZONE 'UTC' > d;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (binary_expression
+            (field
+              (identifier))
+            (collate_expression
+              (field
+                (identifier))
+              (keyword_collate)
+              (identifier)))
+          (keyword_and)
+          (binary_expression
+            (at_time_zone_expression
+              (field
+                (identifier))
+              (keyword_at)
+              (keyword_time)
+              (keyword_zone)
+              (literal))
+            (field
+              (identifier))))))))
+
+==================
+IF inside an open transaction and a terminated block
+==================
+
+BEGIN TRANSACTION;
+IF a = 1
+BEGIN
+  SELECT 1;
+END;
+COMMIT;
+
+---
+
+(program
+  (transaction
+    (keyword_begin)
+    (keyword_transaction)
+    (if_statement
+      (keyword_if)
+      (binary_expression
+        (field
+          (identifier))
+        (literal))
+      (begin_end_block
+        (keyword_begin)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (keyword_end)))
+    (keyword_commit)))
+
+==================
+AT as an alias and as a time zone operator
+==================
+
+SELECT a at, b AT TIME ZONE 'UTC' AS at FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier))
+          (identifier))
+        (term
+          (at_time_zone_expression
+            (field
+              (identifier))
+            (keyword_at)
+            (keyword_time)
+            (keyword_zone)
+            (literal))
+          (keyword_as)
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))

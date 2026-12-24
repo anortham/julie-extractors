@@ -186,6 +186,10 @@ export default grammar({
     keyword_exists: _ => make_keyword("exists"),
     keyword_auto_increment: _ => make_keyword("auto_increment"),
     keyword_identity: _ => make_keyword("identity"),
+    keyword_identity_insert: _ => make_keyword("identity_insert"),
+    keyword_grant: _ => make_keyword("grant"),
+    keyword_deny: _ => make_keyword("deny"),
+    keyword_revoke: _ => make_keyword("revoke"),
     keyword_generated: _ => make_keyword("generated"),
     keyword_always: _ => make_keyword("always"),
     keyword_collate: _ => make_keyword("collate"),
@@ -281,6 +285,7 @@ export default grammar({
     keyword_local: _ => make_keyword("local"),
     keyword_current_timestamp: _ => make_keyword("current_timestamp"),
     keyword_check: _ => make_keyword("check"),
+    keyword_nocheck: _ => make_keyword("nocheck"),
     keyword_option: _ => make_keyword("option"),
     keyword_vacuum: _ => make_keyword("vacuum"),
     keyword_wait: _ => make_keyword("wait"),
@@ -351,6 +356,7 @@ export default grammar({
     keyword_uncommitted: _ => make_keyword("uncommitted"),
     keyword_deferrable: _ => make_keyword("deferrable"),
     keyword_names: _ => make_keyword("names"),
+    keyword_at: _ => make_keyword("at"),
     keyword_zone: _ => make_keyword("zone"),
     keyword_immediate: _ => make_keyword("immediate"),
     keyword_deferred: _ => make_keyword("deferred"),
@@ -713,14 +719,28 @@ export default grammar({
 
     transaction: $ => prec(1, seq(
       $.keyword_begin,
-      optional(
-        choice($.keyword_transaction, $.keyword_tran),
-      ),
-      optional(';'),
-      repeat(
+      choice(
         seq(
-          $.statement,
-          ';'
+          optional(';'),
+          repeat(
+            seq(
+              $.statement,
+              ';'
+            ),
+          ),
+        ),
+        seq(
+          choice($.keyword_transaction, $.keyword_tran),
+          optional(';'),
+          repeat(
+            choice(
+              seq(
+                $.statement,
+                ';'
+              ),
+              $.if_statement,
+            ),
+          ),
         ),
       ),
       choice(
@@ -823,7 +843,7 @@ export default grammar({
           field('consequence', choice($.statement, $.var_declarations, $.return_statement)),
           optional(';'),
         ),
-        field('consequence', $.begin_end_block),
+        seq(field('consequence', $.begin_end_block), optional(';')),
       ),
     )),
 
@@ -906,6 +926,7 @@ export default grammar({
       $._merge_statement,
       $.comment_statement,
       $.set_statement,
+      $.permission_statement,
       $.reset_statement,
     ),
 
@@ -1296,20 +1317,28 @@ export default grammar({
         seq($.keyword_repeatable, $.keyword_read),
         seq($.keyword_read, $.keyword_committed),
         seq($.keyword_read, $.keyword_uncommitted),
+        $.keyword_snapshot,
       ),
-      choice(
+      optional(choice(
         seq($.keyword_read, $.keyword_write),
         seq($.keyword_read, $.keyword_only),
-      ),
-      optional($.keyword_not),
-      $.keyword_deferrable,
+      )),
+      optional(seq(optional($.keyword_not), $.keyword_deferrable)),
     ),
 
     set_statement: $ => seq(
       $.keyword_set,
       choice(
         seq(
-          choice($.keyword_nocount, $.keyword_xact_abort),
+          comma_list(
+            choice($.keyword_nocount, $.keyword_xact_abort, $.tsql_option_name),
+            true,
+          ),
+          choice($.keyword_on, $.keyword_off),
+        ),
+        seq(
+          $.keyword_identity_insert,
+          $.object_reference,
           choice($.keyword_on, $.keyword_off),
         ),
         seq(
@@ -1332,6 +1361,78 @@ export default grammar({
         seq($.keyword_transaction, $.keyword_snapshot, $._transaction_mode),
         seq($.keyword_session, $.keyword_characteristics, $.keyword_as, $.keyword_transaction, $._transaction_mode),
       ),
+    ),
+
+    tsql_option_name: $ => $._identifier,
+
+    permission_statement: $ => prec.right(choice(
+      seq(
+        $.keyword_grant,
+        $._permission_scope,
+        $.keyword_to,
+        comma_list(field('principal', $.identifier), true),
+        optional(seq($.keyword_with, $.keyword_grant, $.keyword_option)),
+        optional(seq($.keyword_as, field('grantor', $.identifier))),
+      ),
+      seq(
+        $.keyword_deny,
+        $._permission_scope,
+        $.keyword_to,
+        comma_list(field('principal', $.identifier), true),
+        optional($.keyword_cascade),
+        optional(seq($.keyword_as, field('grantor', $.identifier))),
+      ),
+      seq(
+        $.keyword_revoke,
+        optional(seq($.keyword_grant, $.keyword_option, $.keyword_for)),
+        $._permission_scope,
+        choice($.keyword_from, $.keyword_to),
+        comma_list(field('principal', $.identifier), true),
+        optional($.keyword_cascade),
+        optional(seq($.keyword_as, field('grantor', $.identifier))),
+      ),
+    )),
+
+    _permission_scope: $ => seq(
+      comma_list($.permission, true),
+      optional(seq(
+        $.keyword_on,
+        choice(
+          seq(
+            optional(choice(
+              seq(
+                choice(
+                  $.keyword_table,
+                  $.keyword_schema,
+                  $.keyword_database,
+                  $.keyword_sequence,
+                  $.keyword_type,
+                ),
+                optional('::'),
+              ),
+              seq(field('class', $.identifier), '::'),
+            )),
+            $.object_reference,
+          ),
+          seq(
+            choice($.keyword_function, $.keyword_procedure),
+            $.object_reference,
+            optional($.function_arguments),
+          ),
+          seq(
+            $.keyword_all,
+            field('class', $.identifier),
+            $.keyword_in,
+            $.keyword_schema,
+            comma_list($.identifier, true),
+          ),
+        ),
+      )),
+    ),
+
+    permission: $ => seq(
+      repeat1($._identifier),
+      optional(paren_list(field('column', $.identifier), true)),
     ),
 
     create_query: $ => $._dml_read,
@@ -2202,6 +2303,10 @@ export default grammar({
       optional($._if_exists),
       optional($.keyword_only),
       $.object_reference,
+      optional(seq(
+        $.keyword_with,
+        choice($.keyword_check, $.keyword_nocheck),
+      )),
       choice(
         seq(
           $._alter_specifications,
@@ -2229,6 +2334,7 @@ export default grammar({
       $.add_column,
       $.add_constraint,
       $.drop_constraint,
+      $.toggle_constraint,
       $.alter_column,
       $.modify_column,
       $.change_column,
@@ -2238,6 +2344,12 @@ export default grammar({
       $.set_schema,
       $.change_ownership,
     ),
+
+    toggle_constraint: $ => prec.right(seq(
+      choice($.keyword_check, $.keyword_nocheck),
+      $.keyword_constraint,
+      choice($.keyword_all, comma_list($.identifier, true)),
+    )),
 
     // TODO: optional `keyword_add` is necessary to allow for chained alter statements in t-sql
     // maybe needs refactoring
@@ -3382,6 +3494,8 @@ export default grammar({
       choice(
         $._primary_key,
         $._default_expression,
+        $.keyword_unique,
+        seq($.keyword_check, wrapped_in_parenthesis($._expression)),
       ),
     ),
 
@@ -3414,7 +3528,7 @@ export default grammar({
         )
       ),
       $.keyword_check,
-      wrapped_in_parenthesis($.binary_expression)
+      wrapped_in_parenthesis($._expression)
     ),
 
     _default_expression: $ => seq(
@@ -3777,7 +3891,10 @@ export default grammar({
 
     _alias: $ => seq(
       optional($.keyword_as),
-      field('alias', $.identifier),
+      field('alias', choice(
+        $.identifier,
+        alias($.keyword_at, $.identifier),
+      )),
     ),
 
     from: $ => seq(
@@ -4046,8 +4163,24 @@ export default grammar({
         $.between_expression,
         $.parenthesized_expression,
         $.object_id,
+        $.collate_expression,
+        $.at_time_zone_expression,
       )
     ),
+
+    collate_expression: $ => prec.left('binary_is', seq(
+      field('expression', $._expression),
+      $.keyword_collate,
+      field('collation', $.identifier),
+    )),
+
+    at_time_zone_expression: $ => prec.left('binary_is', seq(
+      field('expression', $._expression),
+      $.keyword_at,
+      $.keyword_time,
+      $.keyword_zone,
+      field('zone', $._expression),
+    )),
 
     parenthesized_expression: $ => prec(2,
       wrapped_in_parenthesis($._expression)
