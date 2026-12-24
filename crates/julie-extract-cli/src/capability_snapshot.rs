@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
 use julie_extract_artifact::model::{
     ArtifactCapabilityFlags, ArtifactCapabilitySnapshot, ArtifactLanguageCapabilityFixtureRow,
@@ -47,7 +48,7 @@ pub(crate) fn artifact_capability_snapshot() -> ArtifactCapabilitySnapshot {
                 .map(|gap| ArtifactLanguageCapabilityGapRow {
                     gap_id: format!("{}:{}", row.language, gap.capability),
                     capability: gap.capability.clone(),
-                    status: CapabilityGapStatus::try_from(gap.status.as_str())
+                    status: CapabilityGapStatus::from_str(gap.status.as_str())
                         .unwrap_or_else(|error| panic!("{error}")),
                     reason: gap.reason.clone(),
                     required_closure: gap.required_closure.clone(),

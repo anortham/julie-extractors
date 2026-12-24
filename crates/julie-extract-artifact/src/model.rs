@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,10 +308,10 @@ impl CapabilityGapStatus {
     }
 }
 
-impl TryFrom<&str> for CapabilityGapStatus {
-    type Error = String;
+impl FromStr for CapabilityGapStatus {
+    type Err = String;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "open" => Ok(Self::Open),
             "exception" => Ok(Self::Exception),

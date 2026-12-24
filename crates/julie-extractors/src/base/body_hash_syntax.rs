@@ -3,6 +3,399 @@ use std::ops::Range;
 use super::syntax_body_hash::{HashString, HashSyntax};
 use tree_sitter::Node;
 
+#[derive(Clone, Copy, Default)]
+struct NodeContext {
+    inside_literal_text: bool,
+    string_index: Option<usize>,
+}
+
+#[derive(Default)]
+struct CollectionWork {
+    #[cfg(test)]
+    node_visits: usize,
+    #[cfg(test)]
+    source_range_lookups: usize,
+    #[cfg(test)]
+    source_bytes_scanned: usize,
+}
+
+impl CollectionWork {
+    fn visit_node(&mut self) {
+        #[cfg(test)]
+        {
+            self.node_visits += 1;
+        }
+    }
+
+    fn lookup_range(&mut self) {
+        #[cfg(test)]
+        {
+            self.source_range_lookups += 1;
+        }
+    }
+
+    fn scan_bytes(&mut self, _byte_count: usize) {
+        #[cfg(test)]
+        {
+            self.source_bytes_scanned += _byte_count;
+        }
+    }
+}
+
+pub(crate) fn supports(language: &str) -> bool {
+    matches!(
+        language,
+        "bash"
+            | "dart"
+            | "fsharp"
+            | "javascript"
+            | "jsx"
+            | "kotlin"
+            | "lua"
+            | "powershell"
+            | "python"
+            | "qml"
+            | "ruby"
+            | "rust"
+            | "scala"
+            | "swift"
+            | "tsx"
+            | "typescript"
+    )
+}
+
+pub(crate) fn collect_hash_syntax(root: Node<'_>, source: &str, language: &str) -> HashSyntax {
+    let mut work = CollectionWork::default();
+    collect_hash_syntax_with_work(root, source, language, &mut work)
+}
+
+fn collect_hash_syntax_with_work(
+    root: Node<'_>,
+    source: &str,
+    language: &str,
+    work: &mut CollectionWork,
+) -> HashSyntax {
+    if !supports(language) {
+        return HashSyntax::default();
+    }
+
+    let mut syntax = HashSyntax::default();
+    let mut opaque_strings = Vec::new();
+    let mut stack = vec![(root, NodeContext::default())];
+
+    while let Some((node, inherited)) = stack.pop() {
+        work.visit_node();
+        let kind = node.kind();
+        let mut context = inherited;
+
+        if is_literal_context(language, kind) {
+            context.inside_literal_text = true;
+        }
+
+        if is_hash_string_root(language, kind)
+            && let Some(range) = valid_node_range(source, node, work)
+            && let Some(token_start) = token_start(source, range.clone(), work)
+        {
+            let index = syntax.strings.len();
+            syntax.strings.push(HashString {
+                range,
+                token_start,
+                interpolated: false,
+                code: Vec::new(),
+            });
+            context.string_index = Some(index);
+            context.inside_literal_text = true;
+        }
+
+        if language == "rust"
+            && matches!(kind, "label" | "lifetime")
+            && let Some(range) = valid_node_range(source, node, work)
+            && let Some(token_start) = token_start(source, range.clone(), work)
+        {
+            opaque_strings.push(HashString {
+                range,
+                token_start,
+                interpolated: false,
+                code: Vec::new(),
+            });
+        }
+
+        if language != "swift"
+            && is_interpolation_node(language, kind)
+            && let Some(index) = context.string_index
+            && let Some(code) = interpolation_code_range(node, source, language, work)
+            && code.start <= code.end
+        {
+            syntax.strings[index].code.push(code);
+            syntax.strings[index].interpolated = true;
+            context.inside_literal_text = false;
+        }
+
+        if is_comment_node(language, kind)
+            && !context.inside_literal_text
+            && let Some(range) = valid_node_range(source, node, work)
+        {
+            syntax.comments.push(range);
+        }
+
+        if language == "swift" && is_literal_context(language, kind) {
+            let mut inside_literal_text = true;
+            let mut interpolation_start = None;
+            let child_count = node.child_count();
+            for child_index in 0..child_count {
+                let Some(child) = node.child(child_index as u32) else {
+                    continue;
+                };
+                let child_kind = child.kind();
+                let mut child_context = context;
+                child_context.inside_literal_text = inside_literal_text;
+
+                if is_swift_interpolation_open(child_kind) {
+                    interpolation_start = Some(child.end_byte());
+                    inside_literal_text = false;
+                } else if child_kind == ")" {
+                    if let Some(start) = interpolation_start.take()
+                        && let Some(index) = context.string_index
+                        && start <= child.start_byte()
+                        && valid_range(source, &(start..child.start_byte()), work)
+                    {
+                        syntax.strings[index].code.push(start..child.start_byte());
+                        syntax.strings[index].interpolated = true;
+                    }
+                    inside_literal_text = true;
+                }
+
+                stack.push((child, child_context));
+            }
+        } else {
+            let mut children = Vec::with_capacity(node.child_count());
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                let mut child_context = context;
+                if language != "swift"
+                    && child_context.string_index.is_some()
+                    && is_interpolation_node(language, child.kind())
+                {
+                    child_context.inside_literal_text = false;
+                }
+                children.push((child, child_context));
+            }
+            stack.extend(children.into_iter().rev());
+        }
+    }
+
+    syntax.strings.retain(|string| string.interpolated);
+    syntax.strings.extend(opaque_strings);
+    syntax
+}
+
+fn is_comment_node(language: &str, kind: &str) -> bool {
+    match language {
+        "bash" | "dart" | "javascript" | "jsx" | "lua" | "powershell" | "python" | "qml"
+        | "ruby" | "tsx" | "typescript" => kind == "comment",
+        "fsharp" => matches!(kind, "line_comment" | "block_comment" | "xml_doc"),
+        "kotlin" => matches!(kind, "line_comment" | "block_comment"),
+        "rust" => matches!(kind, "line_comment" | "block_comment"),
+        "scala" => matches!(kind, "comment" | "block_comment"),
+        "swift" => matches!(kind, "comment" | "multiline_comment"),
+        _ => false,
+    }
+}
+
+fn is_literal_context(language: &str, kind: &str) -> bool {
+    match language {
+        "bash" => matches!(
+            kind,
+            "string" | "raw_string" | "ansi_c_string" | "heredoc_body"
+        ),
+        "dart" => kind == "string_literal",
+        "fsharp" => matches!(
+            kind,
+            "string"
+                | "triple_quoted_string"
+                | "verbatim_string"
+                | "bytearray"
+                | "verbatim_bytearray"
+        ),
+        "javascript" | "jsx" | "typescript" | "tsx" | "qml" => {
+            matches!(kind, "string" | "template_string")
+        }
+        "kotlin" => matches!(kind, "string_literal" | "multiline_string_literal"),
+        "lua" => kind == "string",
+        "powershell" => kind == "string_literal",
+        "python" => matches!(kind, "string" | "format_specifier" | "type_conversion"),
+        "ruby" => matches!(kind, "string" | "heredoc_body"),
+        "rust" => matches!(kind, "string_literal" | "raw_string_literal"),
+        "scala" => matches!(kind, "string" | "interpolated_string_expression"),
+        "swift" => matches!(
+            kind,
+            "line_string_literal" | "multi_line_string_literal" | "raw_string_literal"
+        ),
+        _ => false,
+    }
+}
+
+fn is_hash_string_root(language: &str, kind: &str) -> bool {
+    match language {
+        "bash" => kind == "string",
+        "dart" => kind == "string_literal",
+        "javascript" | "jsx" | "typescript" | "tsx" | "qml" => kind == "template_string",
+        "kotlin" => matches!(kind, "string_literal" | "multiline_string_literal"),
+        "powershell" => kind == "string_literal",
+        "python" => kind == "string",
+        "ruby" => kind == "string",
+        "scala" => kind == "interpolated_string_expression",
+        "swift" => matches!(
+            kind,
+            "line_string_literal" | "multi_line_string_literal" | "raw_string_literal"
+        ),
+        _ => false,
+    }
+}
+
+fn is_interpolation_node(language: &str, kind: &str) -> bool {
+    match language {
+        "bash" => kind == "command_substitution",
+        "dart" => kind == "template_substitution",
+        "javascript" | "jsx" | "typescript" | "tsx" | "qml" => kind == "template_substitution",
+        "kotlin" | "scala" | "ruby" => kind == "interpolation",
+        "python" => matches!(kind, "interpolation" | "format_expression"),
+        "powershell" => kind == "sub_expression",
+        _ => false,
+    }
+}
+
+fn is_swift_interpolation_open(kind: &str) -> bool {
+    kind.starts_with('\\') && kind.ends_with('(')
+}
+
+fn valid_node_range(
+    source: &str,
+    node: Node<'_>,
+    work: &mut CollectionWork,
+) -> Option<Range<usize>> {
+    let range = node.byte_range();
+    valid_range(source, &range, work).then_some(range)
+}
+
+fn valid_range(source: &str, range: &Range<usize>, work: &mut CollectionWork) -> bool {
+    work.lookup_range();
+    range.start <= range.end && source.get(range.clone()).is_some()
+}
+
+fn source_slice<'a>(
+    source: &'a str,
+    range: Range<usize>,
+    work: &mut CollectionWork,
+) -> Option<&'a str> {
+    work.lookup_range();
+    source.get(range)
+}
+
+fn token_start(source: &str, range: Range<usize>, work: &mut CollectionWork) -> Option<usize> {
+    let text = source_slice(source, range.clone(), work)?;
+    let mut scanned = 0;
+    let quote = text.as_bytes().iter().position(|byte| {
+        scanned += 1;
+        matches!(byte, b'\'' | b'"' | b'`')
+    });
+    work.scan_bytes(scanned);
+    Some(range.start + quote.unwrap_or(0))
+}
+
+fn interpolation_code_range(
+    node: Node<'_>,
+    source: &str,
+    language: &str,
+    work: &mut CollectionWork,
+) -> Option<Range<usize>> {
+    let range = node.byte_range();
+    let text = source_slice(source, range.clone(), work)?;
+
+    match language {
+        "bash" => delimited_code_range(&range, text, "$(", ")", work)
+            .or_else(|| delimited_code_range(&range, text, "`", "`", work)),
+        "dart" | "kotlin" | "scala" => {
+            if text.starts_with("${") {
+                delimited_code_range(&range, text, "${", "}", work)
+            } else if text.starts_with('{') {
+                delimited_code_range(&range, text, "{", "}", work)
+            } else if text.starts_with('$') {
+                work.scan_bytes(1);
+                Some(range.start + 1..range.end)
+            } else {
+                Some(range)
+            }
+        }
+        "javascript" | "jsx" | "typescript" | "tsx" | "qml" => {
+            delimited_code_range(&range, text, "${", "}", work)
+        }
+        "powershell" => delimited_code_range(&range, text, "$(", ")", work),
+        "python" => python_code_range(node, &range, text, work),
+        "ruby" => delimited_code_range(&range, text, "#{", "}", work),
+        _ => None,
+    }
+}
+
+fn delimited_code_range(
+    range: &Range<usize>,
+    text: &str,
+    opening: &str,
+    closing: &str,
+    work: &mut CollectionWork,
+) -> Option<Range<usize>> {
+    work.scan_bytes(opening.len());
+    if !text.starts_with(opening) {
+        return None;
+    }
+    work.scan_bytes(closing.len());
+    if !text.ends_with(closing) {
+        return None;
+    }
+    let start = range.start + opening.len();
+    let end = range.end.checked_sub(closing.len())?;
+    (start <= end).then_some(start..end)
+}
+
+fn python_code_range(
+    node: Node<'_>,
+    range: &Range<usize>,
+    text: &str,
+    work: &mut CollectionWork,
+) -> Option<Range<usize>> {
+    let (start, mut end) = if text.starts_with('{') && text.ends_with('}') {
+        work.scan_bytes(2);
+        (range.start + 1, range.end.checked_sub(1)?)
+    } else {
+        (range.start, range.end)
+    };
+
+    for index in 0..node.child_count() {
+        work.lookup_range();
+        if matches!(
+            node.field_name_for_child(index as u32),
+            Some("type_conversion" | "format_specifier")
+        ) && let Some(child) = node.child(index as u32)
+        {
+            end = end.min(child.start_byte());
+        }
+    }
+
+    (start <= end && valid_range(text, &(start - range.start..end - range.start), work))
+        .then_some(start..end)
+}
+
+#[cfg(test)]
+fn collect_hash_syntax_counted(
+    root: Node<'_>,
+    source: &str,
+    language: &str,
+) -> (HashSyntax, CollectionWork) {
+    let mut work = CollectionWork::default();
+    let syntax = collect_hash_syntax_with_work(root, source, language, &mut work);
+    (syntax, work)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{HashString, collect_hash_syntax, supports};
@@ -478,397 +871,4 @@ mod tests {
             );
         }
     }
-}
-
-#[derive(Clone, Copy, Default)]
-struct NodeContext {
-    inside_literal_text: bool,
-    string_index: Option<usize>,
-}
-
-#[derive(Default)]
-struct CollectionWork {
-    #[cfg(test)]
-    node_visits: usize,
-    #[cfg(test)]
-    source_range_lookups: usize,
-    #[cfg(test)]
-    source_bytes_scanned: usize,
-}
-
-impl CollectionWork {
-    fn visit_node(&mut self) {
-        #[cfg(test)]
-        {
-            self.node_visits += 1;
-        }
-    }
-
-    fn lookup_range(&mut self) {
-        #[cfg(test)]
-        {
-            self.source_range_lookups += 1;
-        }
-    }
-
-    fn scan_bytes(&mut self, _byte_count: usize) {
-        #[cfg(test)]
-        {
-            self.source_bytes_scanned += _byte_count;
-        }
-    }
-}
-
-pub(crate) fn supports(language: &str) -> bool {
-    matches!(
-        language,
-        "bash"
-            | "dart"
-            | "fsharp"
-            | "javascript"
-            | "jsx"
-            | "kotlin"
-            | "lua"
-            | "powershell"
-            | "python"
-            | "qml"
-            | "ruby"
-            | "rust"
-            | "scala"
-            | "swift"
-            | "tsx"
-            | "typescript"
-    )
-}
-
-pub(crate) fn collect_hash_syntax(root: Node<'_>, source: &str, language: &str) -> HashSyntax {
-    let mut work = CollectionWork::default();
-    collect_hash_syntax_with_work(root, source, language, &mut work)
-}
-
-fn collect_hash_syntax_with_work(
-    root: Node<'_>,
-    source: &str,
-    language: &str,
-    work: &mut CollectionWork,
-) -> HashSyntax {
-    if !supports(language) {
-        return HashSyntax::default();
-    }
-
-    let mut syntax = HashSyntax::default();
-    let mut opaque_strings = Vec::new();
-    let mut stack = vec![(root, NodeContext::default())];
-
-    while let Some((node, inherited)) = stack.pop() {
-        work.visit_node();
-        let kind = node.kind();
-        let mut context = inherited;
-
-        if is_literal_context(language, kind) {
-            context.inside_literal_text = true;
-        }
-
-        if is_hash_string_root(language, kind)
-            && let Some(range) = valid_node_range(source, node, work)
-            && let Some(token_start) = token_start(source, range.clone(), work)
-        {
-            let index = syntax.strings.len();
-            syntax.strings.push(HashString {
-                range,
-                token_start,
-                interpolated: false,
-                code: Vec::new(),
-            });
-            context.string_index = Some(index);
-            context.inside_literal_text = true;
-        }
-
-        if language == "rust"
-            && matches!(kind, "label" | "lifetime")
-            && let Some(range) = valid_node_range(source, node, work)
-            && let Some(token_start) = token_start(source, range.clone(), work)
-        {
-            opaque_strings.push(HashString {
-                range,
-                token_start,
-                interpolated: false,
-                code: Vec::new(),
-            });
-        }
-
-        if language != "swift"
-            && is_interpolation_node(language, kind)
-            && let Some(index) = context.string_index
-            && let Some(code) = interpolation_code_range(node, source, language, work)
-            && code.start <= code.end
-        {
-            syntax.strings[index].code.push(code);
-            syntax.strings[index].interpolated = true;
-            context.inside_literal_text = false;
-        }
-
-        if is_comment_node(language, kind)
-            && !context.inside_literal_text
-            && let Some(range) = valid_node_range(source, node, work)
-        {
-            syntax.comments.push(range);
-        }
-
-        if language == "swift" && is_literal_context(language, kind) {
-            let mut inside_literal_text = true;
-            let mut interpolation_start = None;
-            let child_count = node.child_count();
-            for child_index in 0..child_count {
-                let Some(child) = node.child(child_index as u32) else {
-                    continue;
-                };
-                let child_kind = child.kind();
-                let mut child_context = context;
-                child_context.inside_literal_text = inside_literal_text;
-
-                if is_swift_interpolation_open(child_kind) {
-                    interpolation_start = Some(child.end_byte());
-                    inside_literal_text = false;
-                } else if child_kind == ")" {
-                    if let Some(start) = interpolation_start.take()
-                        && let Some(index) = context.string_index
-                        && start <= child.start_byte()
-                        && valid_range(source, &(start..child.start_byte()), work)
-                    {
-                        syntax.strings[index].code.push(start..child.start_byte());
-                        syntax.strings[index].interpolated = true;
-                    }
-                    inside_literal_text = true;
-                }
-
-                stack.push((child, child_context));
-            }
-        } else {
-            let mut children = Vec::with_capacity(node.child_count());
-            let mut cursor = node.walk();
-            for child in node.children(&mut cursor) {
-                let mut child_context = context;
-                if language != "swift"
-                    && child_context.string_index.is_some()
-                    && is_interpolation_node(language, child.kind())
-                {
-                    child_context.inside_literal_text = false;
-                }
-                children.push((child, child_context));
-            }
-            stack.extend(children.into_iter().rev());
-        }
-    }
-
-    syntax.strings.retain(|string| string.interpolated);
-    syntax.strings.extend(opaque_strings);
-    syntax
-}
-
-fn is_comment_node(language: &str, kind: &str) -> bool {
-    match language {
-        "bash" | "dart" | "javascript" | "jsx" | "lua" | "powershell" | "python" | "qml"
-        | "ruby" | "tsx" | "typescript" => kind == "comment",
-        "fsharp" => matches!(kind, "line_comment" | "block_comment" | "xml_doc"),
-        "kotlin" => matches!(kind, "line_comment" | "block_comment"),
-        "rust" => matches!(kind, "line_comment" | "block_comment"),
-        "scala" => matches!(kind, "comment" | "block_comment"),
-        "swift" => matches!(kind, "comment" | "multiline_comment"),
-        _ => false,
-    }
-}
-
-fn is_literal_context(language: &str, kind: &str) -> bool {
-    match language {
-        "bash" => matches!(
-            kind,
-            "string" | "raw_string" | "ansi_c_string" | "heredoc_body"
-        ),
-        "dart" => kind == "string_literal",
-        "fsharp" => matches!(
-            kind,
-            "string"
-                | "triple_quoted_string"
-                | "verbatim_string"
-                | "bytearray"
-                | "verbatim_bytearray"
-        ),
-        "javascript" | "jsx" | "typescript" | "tsx" | "qml" => {
-            matches!(kind, "string" | "template_string")
-        }
-        "kotlin" => matches!(kind, "string_literal" | "multiline_string_literal"),
-        "lua" => kind == "string",
-        "powershell" => kind == "string_literal",
-        "python" => matches!(kind, "string" | "format_specifier" | "type_conversion"),
-        "ruby" => matches!(kind, "string" | "heredoc_body"),
-        "rust" => matches!(kind, "string_literal" | "raw_string_literal"),
-        "scala" => matches!(kind, "string" | "interpolated_string_expression"),
-        "swift" => matches!(
-            kind,
-            "line_string_literal" | "multi_line_string_literal" | "raw_string_literal"
-        ),
-        _ => false,
-    }
-}
-
-fn is_hash_string_root(language: &str, kind: &str) -> bool {
-    match language {
-        "bash" => kind == "string",
-        "dart" => kind == "string_literal",
-        "javascript" | "jsx" | "typescript" | "tsx" | "qml" => kind == "template_string",
-        "kotlin" => matches!(kind, "string_literal" | "multiline_string_literal"),
-        "powershell" => kind == "string_literal",
-        "python" => kind == "string",
-        "ruby" => kind == "string",
-        "scala" => kind == "interpolated_string_expression",
-        "swift" => matches!(
-            kind,
-            "line_string_literal" | "multi_line_string_literal" | "raw_string_literal"
-        ),
-        _ => false,
-    }
-}
-
-fn is_interpolation_node(language: &str, kind: &str) -> bool {
-    match language {
-        "bash" => kind == "command_substitution",
-        "dart" => kind == "template_substitution",
-        "javascript" | "jsx" | "typescript" | "tsx" | "qml" => kind == "template_substitution",
-        "kotlin" | "scala" | "ruby" => kind == "interpolation",
-        "python" => matches!(kind, "interpolation" | "format_expression"),
-        "powershell" => kind == "sub_expression",
-        _ => false,
-    }
-}
-
-fn is_swift_interpolation_open(kind: &str) -> bool {
-    kind.starts_with('\\') && kind.ends_with('(')
-}
-
-fn valid_node_range(
-    source: &str,
-    node: Node<'_>,
-    work: &mut CollectionWork,
-) -> Option<Range<usize>> {
-    let range = node.byte_range();
-    valid_range(source, &range, work).then_some(range)
-}
-
-fn valid_range(source: &str, range: &Range<usize>, work: &mut CollectionWork) -> bool {
-    work.lookup_range();
-    range.start <= range.end && source.get(range.clone()).is_some()
-}
-
-fn source_slice<'a>(
-    source: &'a str,
-    range: Range<usize>,
-    work: &mut CollectionWork,
-) -> Option<&'a str> {
-    work.lookup_range();
-    source.get(range)
-}
-
-fn token_start(source: &str, range: Range<usize>, work: &mut CollectionWork) -> Option<usize> {
-    let text = source_slice(source, range.clone(), work)?;
-    let mut scanned = 0;
-    let quote = text.as_bytes().iter().position(|byte| {
-        scanned += 1;
-        matches!(byte, b'\'' | b'"' | b'`')
-    });
-    work.scan_bytes(scanned);
-    Some(range.start + quote.unwrap_or(0))
-}
-
-fn interpolation_code_range(
-    node: Node<'_>,
-    source: &str,
-    language: &str,
-    work: &mut CollectionWork,
-) -> Option<Range<usize>> {
-    let range = node.byte_range();
-    let text = source_slice(source, range.clone(), work)?;
-
-    match language {
-        "bash" => delimited_code_range(&range, text, "$(", ")", work)
-            .or_else(|| delimited_code_range(&range, text, "`", "`", work)),
-        "dart" | "kotlin" | "scala" => {
-            if text.starts_with("${") {
-                delimited_code_range(&range, text, "${", "}", work)
-            } else if text.starts_with('{') {
-                delimited_code_range(&range, text, "{", "}", work)
-            } else if text.starts_with('$') {
-                work.scan_bytes(1);
-                Some(range.start + 1..range.end)
-            } else {
-                Some(range)
-            }
-        }
-        "javascript" | "jsx" | "typescript" | "tsx" | "qml" => {
-            delimited_code_range(&range, text, "${", "}", work)
-        }
-        "powershell" => delimited_code_range(&range, text, "$(", ")", work),
-        "python" => python_code_range(node, &range, text, work),
-        "ruby" => delimited_code_range(&range, text, "#{", "}", work),
-        _ => None,
-    }
-}
-
-fn delimited_code_range(
-    range: &Range<usize>,
-    text: &str,
-    opening: &str,
-    closing: &str,
-    work: &mut CollectionWork,
-) -> Option<Range<usize>> {
-    work.scan_bytes(opening.len());
-    if !text.starts_with(opening) {
-        return None;
-    }
-    work.scan_bytes(closing.len());
-    if !text.ends_with(closing) {
-        return None;
-    }
-    let start = range.start + opening.len();
-    let end = range.end.checked_sub(closing.len())?;
-    (start <= end).then_some(start..end)
-}
-
-fn python_code_range(
-    node: Node<'_>,
-    range: &Range<usize>,
-    text: &str,
-    work: &mut CollectionWork,
-) -> Option<Range<usize>> {
-    let (start, mut end) = if text.starts_with('{') && text.ends_with('}') {
-        work.scan_bytes(2);
-        (range.start + 1, range.end.checked_sub(1)?)
-    } else {
-        (range.start, range.end)
-    };
-
-    for index in 0..node.child_count() {
-        work.lookup_range();
-        if matches!(
-            node.field_name_for_child(index as u32),
-            Some("type_conversion" | "format_specifier")
-        ) && let Some(child) = node.child(index as u32)
-        {
-            end = end.min(child.start_byte());
-        }
-    }
-
-    (start <= end && valid_range(text, &(start - range.start..end - range.start), work))
-        .then_some(start..end)
-}
-
-#[cfg(test)]
-fn collect_hash_syntax_counted(
-    root: Node<'_>,
-    source: &str,
-    language: &str,
-) -> (HashSyntax, CollectionWork) {
-    let mut work = CollectionWork::default();
-    let syntax = collect_hash_syntax_with_work(root, source, language, &mut work);
-    (syntax, work)
 }

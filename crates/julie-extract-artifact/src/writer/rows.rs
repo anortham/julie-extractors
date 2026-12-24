@@ -51,35 +51,6 @@ use super::ExistingFile;
 const MAX_REPORTED_CONFLICT_FILES: usize = 32;
 const MAX_REPORTED_CONFLICT_SITES_PER_FILE: usize = 5;
 
-#[cfg(test)]
-pub(super) mod writer_prepare_metrics {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static FILE_ROW_INSERTER_PREPARES: AtomicUsize = AtomicUsize::new(0);
-    static CHILD_ROW_INSERTER_PREPARES: AtomicUsize = AtomicUsize::new(0);
-
-    pub(in crate::writer) fn reset() {
-        FILE_ROW_INSERTER_PREPARES.store(0, Ordering::SeqCst);
-        CHILD_ROW_INSERTER_PREPARES.store(0, Ordering::SeqCst);
-    }
-
-    pub(in crate::writer) fn record_file_row_inserter_prepare() {
-        FILE_ROW_INSERTER_PREPARES.fetch_add(1, Ordering::SeqCst);
-    }
-
-    pub(in crate::writer) fn record_child_row_inserter_prepare() {
-        CHILD_ROW_INSERTER_PREPARES.fetch_add(1, Ordering::SeqCst);
-    }
-
-    pub(in crate::writer) fn file_row_inserter_prepares() -> usize {
-        FILE_ROW_INSERTER_PREPARES.load(Ordering::SeqCst)
-    }
-
-    pub(in crate::writer) fn child_row_inserter_prepares() -> usize {
-        CHILD_ROW_INSERTER_PREPARES.load(Ordering::SeqCst)
-    }
-}
-
 /// Two-tier multi-row `INSERT` chunking across all fact tables:
 /// - `MAX_CHUNK` (128) handles high-volume files with minimal SQLite round-trips.
 /// - `SMALL_CHUNK` (16) catches medium files and tails that would otherwise drop
@@ -1596,5 +1567,34 @@ impl<'a> TypeArgumentUsageLookup<'a> {
 
     fn contains(&self, usage_id: &str) -> bool {
         self.ids.contains(usage_id)
+    }
+}
+
+#[cfg(test)]
+pub(super) mod writer_prepare_metrics {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static FILE_ROW_INSERTER_PREPARES: AtomicUsize = AtomicUsize::new(0);
+    static CHILD_ROW_INSERTER_PREPARES: AtomicUsize = AtomicUsize::new(0);
+
+    pub(in crate::writer) fn reset() {
+        FILE_ROW_INSERTER_PREPARES.store(0, Ordering::SeqCst);
+        CHILD_ROW_INSERTER_PREPARES.store(0, Ordering::SeqCst);
+    }
+
+    pub(in crate::writer) fn record_file_row_inserter_prepare() {
+        FILE_ROW_INSERTER_PREPARES.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub(in crate::writer) fn record_child_row_inserter_prepare() {
+        CHILD_ROW_INSERTER_PREPARES.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub(in crate::writer) fn file_row_inserter_prepares() -> usize {
+        FILE_ROW_INSERTER_PREPARES.load(Ordering::SeqCst)
+    }
+
+    pub(in crate::writer) fn child_row_inserter_prepares() -> usize {
+        CHILD_ROW_INSERTER_PREPARES.load(Ordering::SeqCst)
     }
 }
