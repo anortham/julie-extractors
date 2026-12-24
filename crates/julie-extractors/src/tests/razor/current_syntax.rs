@@ -1,4 +1,6 @@
 use crate::ExtractionResults;
+use crate::base::SymbolKind;
+use crate::tests::helpers::{facts_with_pattern, metadata_str};
 use serde_json::Value;
 use std::path::Path;
 
@@ -68,6 +70,15 @@ fn current_razor_syntax_valid_cases_have_no_parse_diagnostics() {
         (
             "conditional initializer",
             "@{ string value =\n#if A || B\n Helper.Get();\n#endif\n}\n@value",
+        ),
+        (
+            "property pattern in a case label",
+            r#"@switch (item) {
+    case { Value: { } value } selection:
+        <ValuePanel Item="value" />
+        break;
+    default: <EmptyPanel /> break;
+}"#,
         ),
         ("bare page", "@page\n<h1>Page</h1>"),
         (
@@ -267,4 +278,97 @@ fn adjacent_unquoted_bindings_keep_both_references_and_the_render_method() {
         );
     }
     assert!(results.symbols.iter().any(|symbol| symbol.name == "Render"));
+}
+
+#[test]
+fn switch_in_render_fragment_keeps_components_and_following_method() {
+    let results = extract(
+        "ProgressView",
+        r#"@code {
+    private RenderFragment Body => __builder => {
+        switch (state) {
+            case State.Loading: <Spinner /> break;
+            default: @if (visible) { <SummaryPanel /> } break;
+        }
+    };
+    private void Refresh() { }
+}"#,
+    );
+
+    assert!(
+        results.parse_diagnostics.is_empty(),
+        "{:#?}",
+        results.parse_diagnostics
+    );
+    let tags = facts_with_pattern(&results, "blazor.component_reference.v1")
+        .into_iter()
+        .filter_map(|fact| metadata_str(fact, "tag"))
+        .collect::<Vec<_>>();
+    assert_eq!(tags, ["Spinner", "SummaryPanel"]);
+    assert!(results.symbols.iter().any(|symbol| symbol.name == "Refresh"
+        && symbol.kind == SymbolKind::Method
+        && symbol.start_line == 8));
+}
+
+#[test]
+fn switch_headings_and_question_punctuation_keep_exact_expression_spans() {
+    let source = r#"@foreach (var section in Sections) {
+    switch (section.Level) {
+        case 2: <h2>@section.Title</h2> break;
+        default: <h3>@section.Title</h3> break;
+    }
+}
+<span>Remove @Title?</span><span>@item?.Title</span><span>@items?[0]</span>"#;
+    let results = extract("HeadingList", source);
+
+    assert!(
+        results.parse_diagnostics.is_empty(),
+        "{:#?}",
+        results.parse_diagnostics
+    );
+    let spans = facts_with_pattern(&results, "razor.template_expression.v1")
+        .into_iter()
+        .map(|fact| &source[fact.start_byte as usize..fact.end_byte as usize])
+        .collect::<Vec<_>>();
+    assert_eq!(
+        spans,
+        [
+            "@section.Title",
+            "@section.Title",
+            "@Title",
+            "@item?.Title",
+            "@items?[0]"
+        ]
+    );
+}
+
+#[test]
+fn inline_templates_in_either_conditional_arm_keep_method_and_expression_facts() {
+    let results = extract(
+        "Hint",
+        r#"@code {
+    private RenderFragment? Label(bool ok) => ok ? @<p>@Title</p> : null;
+    private RenderFragment? Error(string? text) => text is null ? null : @<p>@text</p>;
+}"#,
+    );
+
+    assert!(
+        results.parse_diagnostics.is_empty(),
+        "{:#?}",
+        results.parse_diagnostics
+    );
+    for name in ["Label", "Error"] {
+        let kinds = results
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.name == name)
+            .map(|symbol| &symbol.kind)
+            .collect::<Vec<_>>();
+        assert_eq!(kinds, [&SymbolKind::Method], "{name}");
+    }
+    let expressions = facts_with_pattern(&results, "razor.template_expression.v1")
+        .into_iter()
+        .filter_map(|fact| metadata_str(fact, "expression"))
+        .collect::<Vec<_>>();
+    assert_eq!(expressions, ["Title", "text"]);
 }
