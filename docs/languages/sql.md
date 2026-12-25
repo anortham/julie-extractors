@@ -210,7 +210,9 @@ around it keep their rows:
   and `END` in place of `COMMIT`. Also a `$name` parameter.
 - Oracle: `CONNECT BY` and the `(+)` join operator.
 - The words `fetch`, `set` and `use` as an alias without quotes or `AS`, unless a
-  `,`, `)` or `;` follows directly.
+  `,`, `)` or `;` follows directly. The word `delete` as an alias before `FROM`
+  starts a `DELETE FROM` statement. `SELECT a delete FROM t` and `SELECT a fetch
+  FROM t` give no diagnostic but lose the table reference.
 - A table with the name `current` as a qualifier (`current.a`), and
   `UPDATE` or `DELETE` of a table with the name `ignore`, `quick` or
   `low_priority` when no `FROM` stands before it. MySQL uses these words as

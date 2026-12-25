@@ -414,3 +414,27 @@ fn an_index_on_a_document_keeps_its_table() {
     assert_eq!(names(&results), ["sx", "sp"]);
     assert_eq!(type_usages(&results), ["d", "d", "d"]);
 }
+
+#[test]
+fn a_statement_word_before_a_clause_is_an_alias() {
+    for word in [
+        "execute", "exec", "update", "insert", "merge", "grant", "revoke", "deny", "truncate",
+        "drop", "alter", "commit", "rollback", "declare", "while", "if",
+    ] {
+        for query in [
+            format!("SELECT amount {word} FROM orders"),
+            format!("SELECT 1 FROM orders {word} WHERE amount > 1"),
+            format!("SELECT 1 FROM orders {word} JOIN orders b ON b.amount = 1"),
+        ] {
+            let results = extract(&format!("CREATE VIEW report AS {query};"));
+            assert!(results.parse_diagnostics.is_empty(), "{query}");
+            assert!(
+                pending_targets(&results)
+                    .iter()
+                    .all(|name| *name == "orders"),
+                "{query}"
+            );
+            assert!(!pending_targets(&results).is_empty(), "{query}");
+        }
+    }
+}

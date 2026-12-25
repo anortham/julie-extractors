@@ -29,12 +29,15 @@ share the statement states.
 
 Words such as `open`, `close` and `print` are also common names. The scanner
 reads the next character or word before it accepts them as a statement start.
+It does the same for a reserved word such as `execute`: before `FROM`, `WHERE` or
+`JOIN` the word is an alias.
 
 ### The parse table has a hard limit
 
 Tree-sitter stores the index of a parse action in 16 bits. A table with more
-than 65,535 action entries does not work. The grammar has 65,128 entries, so
-only about 400 are free. Before you add a form, look for a solution in the
+than 65,535 action entries does not work. The last index in the grammar is
+65,128, so only about 400 are free. A test in `tests/sql/parse_quality.rs` checks
+the limit. Before you add a form, look for a solution in the
 scanner or in the Rust extractor.
 
 The word `INTO` shows how one form can use the whole budget. PostgreSQL permits
@@ -87,7 +90,8 @@ token:
 
 - Generation takes about 6 minutes and 12.3 GB.
 - `parser.c` is 75 MB with 43,825 states. The previous version was 61 MB.
-- A local set of 381 SQL files had 673 parse diagnostics before and has 0 now.
+- A local set of 381 SQL files has 0 parse diagnostics. It had 1,137 with release
+  3.16.0, and 673 with grammar `0.4.2-julie.2`.
 
 ## Consequences
 

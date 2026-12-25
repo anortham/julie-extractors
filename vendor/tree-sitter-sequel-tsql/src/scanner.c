@@ -488,6 +488,10 @@ static bool starts_statement(TSLexer *lexer, const char *word, bool first_on_lin
     "truncate", "exec", "execute", "if", "while", "begin", "end", "else",
     "commit", "rollback", "declare", "set", "grant", "deny", "revoke",
   };
+  static const char *const block_edges[] = {"begin", "end"};
+  // `SELECT a execute FROM t` uses the word as an alias. `DELETE FROM t` does not.
+  static const char *const before_clause[] = {"select", "delete"};
+  static const char *const clauses[] = {"from", "where", "join", "inner"};
   // Reserved in T-SQL, but common column and table names in other dialects.
   static const char *const contextual[] = {
     "backup", "restore", "print", "return", "throw", "raiserror", "waitfor", "break", "continue",
@@ -501,9 +505,9 @@ static bool starts_statement(TSLexer *lexer, const char *word, bool first_on_lin
   if (WORD_IN(word, reserved)) {
     if (!skip_spaces_and_comments(lexer)) return true;
     if (lexer->lookahead == ',') return false;
-    if (strcmp(word, "begin") != 0 && strcmp(word, "end") != 0) return true;
-    if (lexer->lookahead == ')') return false;
-    return !(read_word(lexer, next) && strcmp(next, "from") == 0);
+    if (WORD_IN(word, block_edges) && lexer->lookahead == ')') return false;
+    if (WORD_IN(word, before_clause)) return true;
+    return !(read_word(lexer, next) && WORD_IN(next, clauses));
   }
   if (WORD_IN(word, contextual)) {
     if (WORD_IN(word, unreserved) && !first_on_line) return false;
