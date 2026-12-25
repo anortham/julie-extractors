@@ -22250,7 +22250,7 @@
         {
           "kind": "golden",
           "path": "fixtures/extraction/sql/basic/expected.json",
-          "pointer": "#/identifiers/13/kind",
+          "pointer": "#/identifiers/16/kind",
           "unit": "type_usage"
         },
         {
@@ -22485,43 +22485,43 @@
         {
           "kind": "golden",
           "path": "fixtures/extraction/sql/basic/expected.json",
-          "pointer": "#/structural_facts/9/pattern_id",
+          "pointer": "#/structural_facts/10/pattern_id",
           "unit": "sql.join.v1"
         },
         {
           "kind": "golden",
           "path": "fixtures/extraction/sql/basic/expected.json",
-          "pointer": "#/structural_facts/10/pattern_id",
+          "pointer": "#/structural_facts/11/pattern_id",
           "unit": "sql.select_query.v1"
         },
         {
           "kind": "golden",
           "path": "fixtures/extraction/sql/basic/expected.json",
-          "pointer": "#/structural_facts/13/pattern_id",
+          "pointer": "#/structural_facts/15/pattern_id",
           "unit": "sql.table_definition.v1"
         },
         {
           "kind": "golden",
           "path": "fixtures/extraction/sql/basic/expected.json",
-          "pointer": "#/structural_facts/15/pattern_id",
+          "pointer": "#/structural_facts/17/pattern_id",
           "unit": "sql.transaction.v1"
         },
         {
           "kind": "golden",
           "path": "fixtures/extraction/sql/basic/expected.json",
-          "pointer": "#/structural_facts/16/pattern_id",
+          "pointer": "#/structural_facts/18/pattern_id",
           "unit": "sql.trigger_definition.v1"
         },
         {
           "kind": "golden",
           "path": "fixtures/extraction/sql/basic/expected.json",
-          "pointer": "#/structural_facts/17/pattern_id",
+          "pointer": "#/structural_facts/19/pattern_id",
           "unit": "sql.update_statement.v1"
         },
         {
           "kind": "golden",
           "path": "fixtures/extraction/sql/basic/expected.json",
-          "pointer": "#/structural_facts/18/pattern_id",
+          "pointer": "#/structural_facts/20/pattern_id",
           "unit": "sql.view_definition.v1"
         },
         {

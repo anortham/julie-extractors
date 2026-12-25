@@ -428,7 +428,7 @@
       "end_byte": 1243,
       "body_span": null,
       "body_hash": null,
-      "signature": "TRIGGER orders_touch",
+      "signature": "CREATE TRIGGER orders_touch BEFORE UPDATE ON public.orders",
       "doc_comment": null,
       "visibility": "Public",
       "parent_key": null,
@@ -571,19 +571,19 @@
       "end_byte": 1137,
       "body_span": {
         "start_line": 44,
-        "start_column": 11,
+        "start_column": 0,
         "end_line": 44,
-        "end_column": 27,
-        "start_byte": 1117,
-        "end_byte": 1133
+        "end_column": 31,
+        "start_byte": 1106,
+        "end_byte": 1137
       },
-      "body_hash": "6c63fa19d201c750cc0e5ac2abfe5d4d",
+      "body_hash": "a4659c427ebed3494313ee40c9d21473",
       "signature": "CREATE FUNCTION touch() RETURNS trigger LANGUAGE plpgsql",
       "doc_comment": null,
       "visibility": "Public",
       "parent_key": null,
       "metadata": {
-        "bodySpanSource": "statement_text",
+        "bodySpanSource": "function_body",
         "isFunction": true,
         "isStoredProcedure": false,
         "schema": "public"
@@ -1708,6 +1708,9 @@
       "end_byte": 679,
       "confidence": "1.000",
       "metadata": {
+        "column_names": [
+          "user_id"
+        ],
         "constraint_name": "orders_account_fkey",
         "constraint_type": "foreign_key",
         "pattern_version": 1,
@@ -1730,6 +1733,9 @@
       "end_byte": 553,
       "confidence": "1.000",
       "metadata": {
+        "column_names": [
+          "user_id"
+        ],
         "constraint_name": "orders_user_id_fkey",
         "constraint_type": "foreign_key",
         "pattern_version": 1,

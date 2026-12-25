@@ -13,20 +13,20 @@
       "start_byte": 1092,
       "end_byte": 1323,
       "body_span": {
-        "start_line": 41,
-        "start_column": 5,
-        "end_line": 45,
-        "end_column": 3,
-        "start_byte": 1187,
-        "end_byte": 1302
+        "start_line": 38,
+        "start_column": 59,
+        "end_line": 46,
+        "end_column": 2,
+        "start_byte": 1151,
+        "end_byte": 1306
       },
-      "body_hash": "c7ca56cf8dd4d81f3c06ada6f20d34fd",
+      "body_hash": "d89156f8493aadff412fb337dc0591a2",
       "signature": "CREATE FUNCTION archive_old_orders(p_days INT) RETURNS INT LANGUAGE plpgsql",
       "doc_comment": "Archives orders older than p_days.",
       "visibility": "Public",
       "parent_key": null,
       "metadata": {
-        "bodySpanSource": "statement_text",
+        "bodySpanSource": "function_body",
         "isFunction": true,
         "isStoredProcedure": false
       },
@@ -49,19 +49,19 @@
       "end_byte": 1611,
       "body_span": {
         "start_line": 51,
-        "start_column": 72,
+        "start_column": 61,
         "end_line": 51,
-        "end_column": 88,
-        "start_byte": 1591,
-        "end_byte": 1607
+        "end_column": 92,
+        "start_byte": 1580,
+        "end_byte": 1611
       },
-      "body_hash": "6c63fa19d201c750cc0e5ac2abfe5d4d",
+      "body_hash": "a4659c427ebed3494313ee40c9d21473",
       "signature": "CREATE FUNCTION audit_row() RETURNS trigger LANGUAGE plpgsql",
       "doc_comment": null,
       "visibility": "Public",
       "parent_key": null,
       "metadata": {
-        "bodySpanSource": "statement_text",
+        "bodySpanSource": "function_body",
         "isFunction": true,
         "isStoredProcedure": false
       },
@@ -308,7 +308,7 @@
       "end_byte": 1725,
       "body_span": null,
       "body_hash": null,
-      "signature": "TRIGGER orders_audit",
+      "signature": "CREATE TRIGGER orders_audit AFTER INSERT, UPDATE, DELETE ON orders",
       "doc_comment": null,
       "visibility": "Public",
       "parent_key": null,
@@ -1432,7 +1432,7 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -1772,7 +1772,7 @@
         "pattern_version": 1,
         "query_family": "schema_structure",
         "table_name": "users",
-        "type_name": "TEXT"
+        "type_name": "TEXT[]"
       }
     },
     {
@@ -2383,17 +2383,17 @@
       "language": "sql",
       "file_path": "fixtures/extraction/sql/pg_semantics/source.sql",
       "covered_lines": 9,
-      "covered_bytes": 232,
+      "covered_bytes": 155,
       "decision_count": 1,
       "loop_count": 0,
       "max_nesting_depth": 1,
       "parameter_count": 1,
       "start_line": 38,
-      "start_column": 0,
+      "start_column": 59,
       "end_line": 46,
-      "end_column": 20,
-      "start_byte": 1092,
-      "end_byte": 1324,
+      "end_column": 2,
+      "start_byte": 1151,
+      "end_byte": 1306,
       "metadata": {
         "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
         "metric_version": 1

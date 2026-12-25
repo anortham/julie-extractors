@@ -518,7 +518,7 @@ fn extract_sql(
         structural_facts: Vec::new(),
         complexity_metrics: Vec::new(),
         types: types_with_base_info(types, "sql", &ext.base),
-        parse_diagnostics: Vec::new(),
+        parse_diagnostics: crate::sql::diagnostics::hidden_missing_tokens(tree),
     })
 }
 

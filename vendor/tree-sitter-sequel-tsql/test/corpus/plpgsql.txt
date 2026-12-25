@@ -1,0 +1,1025 @@
+================================================================================
+PL/pgSQL IF
+================================================================================
+
+CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE plpgsql AS $$
+BEGIN
+IF a = 1 THEN RAISE NOTICE 'x %', a; ELSIF a = 2 THEN x := 1; ELSE NULL; END IF; RETURN a;
+END;
+$$;
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (if_statement
+          (keyword_if)
+          (binary_expression
+            (field
+              (identifier))
+            (literal))
+          (keyword_then)
+          (raise_statement
+            (keyword_raise)
+            (identifier)
+            (literal)
+            (field
+              (identifier)))
+          (elsif_clause
+            (keyword_elsif)
+            (binary_expression
+              (field
+                (identifier))
+              (literal))
+            (keyword_then)
+            (assignment
+              (field
+                (identifier))
+              (literal)))
+          (else_clause
+            (keyword_else)
+            (keyword_null))
+          (keyword_end)
+          (keyword_if))
+        (keyword_return)
+        (field
+          (identifier))
+        (keyword_end)
+        (dollar_quote))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+PL/pgSQL loops
+================================================================================
+
+CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE plpgsql AS $$
+BEGIN
+FOR i IN 1..10 LOOP PERFORM g(i); END LOOP; FOR i IN REVERSE 10..1 BY 2 LOOP NULL; END LOOP; FOR i IN 1 .. array_length(a, 1) LOOP NULL; END LOOP; FOR r IN SELECT * FROM t LOOP RETURN NEXT r; END LOOP; WHILE x < 5 LOOP x := x + 1; EXIT WHEN x = 3; CONTINUE; END LOOP; LOOP EXIT; END LOOP; FOREACH v IN ARRAY arr LOOP NULL; END LOOP; <<outer>> FOR r IN EXECUTE 'SELECT 1' LOOP EXIT outer WHEN true; END LOOP outer;
+END;
+$$;
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (for_statement
+          (keyword_for)
+          (identifier)
+          (keyword_in)
+          (literal)
+          (literal)
+          (keyword_loop)
+          (perform_statement
+            (keyword_perform)
+            (select_expression
+              (term
+                (invocation
+                  (object_reference
+                    (identifier))
+                  (term
+                    (field
+                      (identifier)))))))
+          (keyword_end)
+          (keyword_loop))
+        (for_statement
+          (keyword_for)
+          (identifier)
+          (keyword_in)
+          (keyword_reverse)
+          (literal)
+          (literal)
+          (keyword_by)
+          (literal)
+          (keyword_loop)
+          (keyword_null)
+          (keyword_end)
+          (keyword_loop))
+        (for_statement
+          (keyword_for)
+          (identifier)
+          (keyword_in)
+          (literal)
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier)))
+            (term
+              (literal)))
+          (keyword_loop)
+          (keyword_null)
+          (keyword_end)
+          (keyword_loop))
+        (for_statement
+          (keyword_for)
+          (identifier)
+          (keyword_in)
+          (subquery
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (all_fields))))
+            (from
+              (keyword_from)
+              (relation
+                (object_reference
+                  (identifier)))))
+          (keyword_loop)
+          (keyword_return)
+          (keyword_next)
+          (field
+            (identifier))
+          (keyword_end)
+          (keyword_loop))
+        (while_statement
+          (keyword_while)
+          (binary_expression
+            (field
+              (identifier))
+            (literal))
+          (keyword_loop)
+          (assignment
+            (field
+              (identifier))
+            (binary_expression
+              (field
+                (identifier))
+              (literal)))
+          (exit_statement
+            (keyword_exit)
+            (keyword_when)
+            (binary_expression
+              (field
+                (identifier))
+              (literal)))
+          (exit_statement
+            (keyword_continue))
+          (keyword_end)
+          (keyword_loop))
+        (loop_statement
+          (keyword_loop)
+          (exit_statement
+            (keyword_exit))
+          (keyword_end)
+          (keyword_loop))
+        (for_statement
+          (keyword_foreach)
+          (identifier)
+          (keyword_in)
+          (keyword_array)
+          (field
+            (identifier))
+          (keyword_loop)
+          (keyword_null)
+          (keyword_end)
+          (keyword_loop))
+        (for_statement
+          (identifier)
+          (keyword_for)
+          (identifier)
+          (keyword_in)
+          (execute_statement
+            (keyword_execute)
+            (literal))
+          (keyword_loop)
+          (exit_statement
+            (keyword_exit)
+            (identifier)
+            (keyword_when)
+            (literal
+              (keyword_true)))
+          (keyword_end)
+          (keyword_loop)
+          (identifier))
+        (keyword_end)
+        (dollar_quote))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+PL/pgSQL RAISE
+================================================================================
+
+CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE plpgsql AS $$
+BEGIN
+RAISE EXCEPTION 'no %' , a USING ERRCODE = '42501', HINT = 'h'; RAISE; RAISE division_by_zero; RAISE SQLSTATE '22012'; RAISE EXCEPTION USING MESSAGE = 'x';
+END;
+$$;
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (raise_statement
+          (keyword_raise)
+          (identifier)
+          (literal)
+          (field
+            (identifier))
+          (keyword_using)
+          (raise_option
+            (identifier)
+            (literal))
+          (raise_option
+            (identifier)
+            (literal)))
+        (raise_statement
+          (keyword_raise))
+        (raise_statement
+          (keyword_raise)
+          (identifier))
+        (raise_statement
+          (keyword_raise)
+          (identifier)
+          (literal))
+        (raise_statement
+          (keyword_raise)
+          (identifier)
+          (keyword_using)
+          (raise_option
+            (identifier)
+            (literal)))
+        (keyword_end)
+        (dollar_quote))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+PL/pgSQL declarations
+================================================================================
+
+CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE
+ total int := 0;
+ r RECORD;
+ t accounts%ROWTYPE;
+ c accounts.id%TYPE NOT NULL DEFAULT 1;
+ k CONSTANT text := 'x';
+ cur CURSOR FOR SELECT 1;
+ s int := (SELECT 1);
+BEGIN
+total := total + n;
+NEW.updated_at = now();
+arr[1] := 2;
+END;
+$$;
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_declare)
+        (function_declaration
+          (identifier)
+          (int
+            (keyword_int))
+          (literal))
+        (function_declaration
+          (identifier)
+          (object_reference
+            (identifier)))
+        (function_declaration
+          (identifier)
+          (object_reference
+            (identifier))
+          (keyword_rowtype))
+        (function_declaration
+          (identifier)
+          (object_reference
+            (identifier)
+            (identifier))
+          (keyword_type)
+          (keyword_not)
+          (keyword_null)
+          (keyword_default)
+          (literal))
+        (function_declaration
+          (identifier)
+          (keyword_constant)
+          (keyword_text)
+          (literal))
+        (function_declaration
+          (identifier)
+          (keyword_cursor)
+          (keyword_for)
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (function_declaration
+          (identifier)
+          (int
+            (keyword_int))
+          (subquery
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (literal))))))
+        (keyword_begin)
+        (assignment
+          (field
+            (identifier))
+          (binary_expression
+            (field
+              (identifier))
+            (field
+              (identifier))))
+        (assignment
+          (field
+            (object_reference
+              (identifier))
+            (identifier))
+          (invocation
+            (object_reference
+              (identifier))))
+        (assignment
+          (field
+            (identifier))
+          (literal)
+          (literal))
+        (keyword_end)
+        (dollar_quote))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+PL/pgSQL EXECUTE
+================================================================================
+
+CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE plpgsql AS $$
+BEGIN
+EXECUTE 'SELECT 1' INTO x; EXECUTE format('SELECT %I', a) INTO STRICT x, y USING a, b; EXECUTE ddl; EXECUTE 'x' || quote_ident(a);
+END;
+$$;
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (execute_statement
+          (keyword_execute)
+          (literal)
+          (keyword_into)
+          (identifier))
+        (execute_statement
+          (keyword_execute)
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (literal))
+            (term
+              (field
+                (identifier))))
+          (keyword_into)
+          (keyword_strict)
+          (identifier)
+          (identifier)
+          (keyword_using)
+          (field
+            (identifier))
+          (field
+            (identifier)))
+        (execute_statement
+          (keyword_execute)
+          (field
+            (identifier)))
+        (execute_statement
+          (keyword_execute)
+          (binary_expression
+            (literal)
+            (op_other)
+            (invocation
+              (object_reference
+                (identifier))
+              (term
+                (field
+                  (identifier))))))
+        (keyword_end)
+        (dollar_quote))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+PL/pgSQL exceptions and diagnostics
+================================================================================
+
+CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE plpgsql AS $$
+BEGIN
+BEGIN INSERT INTO t VALUES (1); EXCEPTION WHEN unique_violation OR foreign_key_violation THEN NULL; WHEN OTHERS THEN GET STACKED DIAGNOSTICS m = MESSAGE_TEXT; RAISE NOTICE '%', SQLERRM; END; GET DIAGNOSTICS n = ROW_COUNT;
+END;
+$$;
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (begin_end_block
+          (keyword_begin)
+          (statement
+            (insert
+              (keyword_insert)
+              (keyword_into)
+              (object_reference
+                (identifier))
+              (keyword_values)
+              (list
+                (literal))))
+          (exception_clause
+            (keyword_exception)
+            (exception_handler
+              (keyword_when)
+              (exception_condition
+                (identifier))
+              (keyword_or)
+              (exception_condition
+                (identifier))
+              (keyword_then)
+              (keyword_null))
+            (exception_handler
+              (keyword_when)
+              (exception_condition
+                (identifier))
+              (keyword_then)
+              (get_diagnostics_statement
+                (keyword_get)
+                (keyword_stacked)
+                (keyword_diagnostics)
+                (identifier)
+                (identifier))
+              (raise_statement
+                (keyword_raise)
+                (identifier)
+                (literal)
+                (field
+                  (identifier)))))
+          (keyword_end))
+        (get_diagnostics_statement
+          (keyword_get)
+          (keyword_diagnostics)
+          (identifier)
+          (identifier))
+        (keyword_end)
+        (dollar_quote))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+PL/pgSQL CASE
+================================================================================
+
+CREATE OR REPLACE FUNCTION f(a int) RETURNS int LANGUAGE plpgsql AS $$
+BEGIN
+CASE a WHEN 1, 2 THEN NULL; ELSE NULL; END CASE; CASE WHEN a > 1 THEN x := CASE WHEN a = 1 THEN 1 ELSE 2 END; END CASE;
+END;
+$$;
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (case_statement
+          (keyword_case)
+          (field
+            (identifier))
+          (when_clause
+            (keyword_when)
+            (literal)
+            (literal)
+            (keyword_then)
+            (keyword_null))
+          (else_clause
+            (keyword_else)
+            (keyword_null))
+          (keyword_end)
+          (keyword_case))
+        (case_statement
+          (keyword_case)
+          (when_clause
+            (keyword_when)
+            (binary_expression
+              (field
+                (identifier))
+              (literal))
+            (keyword_then)
+            (assignment
+              (field
+                (identifier))
+              (case
+                (keyword_case)
+                (keyword_when)
+                (binary_expression
+                  (field
+                    (identifier))
+                  (literal))
+                (keyword_then)
+                (literal)
+                (keyword_else)
+                (literal)
+                (keyword_end))))
+          (keyword_end)
+          (keyword_case))
+        (keyword_end)
+        (dollar_quote))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+PostgreSQL DO
+================================================================================
+
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'x') THEN CREATE TYPE x AS ENUM ('a', 'b'); END IF; END $$;
+DO $do$ DECLARE r record; BEGIN FOR r IN (SELECT a FROM t) LOOP EXECUTE 'x'; END LOOP; END $do$ LANGUAGE plpgsql;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (do_statement
+      (keyword_do)
+      (function_body
+        (dollar_quote)
+        (keyword_begin)
+        (if_statement
+          (keyword_if)
+          (unary_expression
+            (keyword_not)
+            (exists
+              (keyword_exists)
+              (subquery
+                (select
+                  (keyword_select)
+                  (select_expression
+                    (term
+                      (literal))))
+                (from
+                  (keyword_from)
+                  (relation
+                    (object_reference
+                      (identifier)))
+                  (where
+                    (keyword_where)
+                    (binary_expression
+                      (field
+                        (identifier))
+                      (literal)))))))
+          (keyword_then)
+          (statement
+            (create_type
+              (keyword_create)
+              (keyword_type)
+              (object_reference
+                (identifier))
+              (keyword_as)
+              (keyword_enum)
+              (enum_elements
+                (literal)
+                (literal))))
+          (keyword_end)
+          (keyword_if))
+        (keyword_end)
+        (dollar_quote))))
+  (statement
+    (do_statement
+      (keyword_do)
+      (function_body
+        (dollar_quote)
+        (keyword_declare)
+        (function_declaration
+          (identifier)
+          (object_reference
+            (identifier)))
+        (keyword_begin)
+        (for_statement
+          (keyword_for)
+          (identifier)
+          (keyword_in)
+          (subquery
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (field
+                    (identifier)))))
+            (from
+              (keyword_from)
+              (relation
+                (object_reference
+                  (identifier)))))
+          (keyword_loop)
+          (execute_statement
+            (keyword_execute)
+            (literal))
+          (keyword_end)
+          (keyword_loop))
+        (keyword_end)
+        (dollar_quote))
+      (function_language
+        (keyword_language)
+        (identifier)))))
+
+================================================================================
+PostgreSQL function options around the body
+================================================================================
+
+CREATE FUNCTION f() RETURNS int LANGUAGE sql SET search_path TO 'public' AS $$ SELECT 1 $$;
+CREATE FUNCTION g() RETURNS int LANGUAGE sql AS $$ SELECT 1; SELECT 2; $$;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_set_option
+        (keyword_set)
+        (set_configuration
+          (identifier)
+          (keyword_to)
+          (literal)))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (dollar_quote))))
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (dollar_quote)))))
+
+================================================================================
+PostgreSQL body in another language
+================================================================================
+
+CREATE FUNCTION f(a int) RETURNS int AS $$
+if a > 1:
+  return $1
+return a
+$$ LANGUAGE plpython3u;
+CREATE FUNCTION j() RETURNS int LANGUAGE plv8 AS $js$ return `${a}` + '$$'; $js$;
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_body
+        (keyword_as)
+        (literal))
+      (function_language
+        (keyword_language)
+        (identifier))))
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (literal))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+PostgreSQL nested quoted bodies
+================================================================================
+
+DO $a$ BEGIN CREATE FUNCTION f() RETURNS int AS $$ BEGIN RETURN 1; END; $$ LANGUAGE plpgsql; EXECUTE $q$ SELECT 1 $q$; END $a$;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (do_statement
+      (keyword_do)
+      (function_body
+        (dollar_quote)
+        (keyword_begin)
+        (statement
+          (create_function
+            (keyword_create)
+            (keyword_function)
+            (object_reference
+              (identifier))
+            (function_arguments)
+            (keyword_returns)
+            (int
+              (keyword_int))
+            (function_body
+              (keyword_as)
+              (literal))
+            (function_language
+              (keyword_language)
+              (identifier))))
+        (execute_statement
+          (keyword_execute)
+          (literal))
+        (keyword_end)
+        (dollar_quote)))))
+
+================================================================================
+Interval default and query clauses without FROM
+================================================================================
+
+CREATE TABLE t (a timestamptz DEFAULT now() + interval '30 days');
+SELECT 1 UNION SELECT 2 ORDER BY 1 LIMIT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (keyword_timestamptz)
+          (keyword_default)
+          (binary_expression
+            (invocation
+              (object_reference
+                (identifier)))
+            (interval
+              (keyword_interval)))))))
+  (statement
+    (set_operation
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (literal))))
+      (keyword_union)
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (literal))))
+      (order_by
+        (keyword_order)
+        (keyword_by)
+        (order_target
+          (literal)))
+      (limit
+        (keyword_limit)
+        (literal)))))

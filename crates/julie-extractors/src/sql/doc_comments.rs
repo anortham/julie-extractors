@@ -168,18 +168,14 @@ fn column_comment_attribute(base: &BaseExtractor, column: Node) -> Option<String
 }
 
 fn table_comment_option(base: &BaseExtractor, option: Node) -> Option<CatalogComment> {
-    let name = option.child_by_field_name("name")?;
-    if !base.get_node_text(&name).eq_ignore_ascii_case("comment") {
-        return None;
-    }
-    let text = base.get_node_text(&option);
-    let (_, value) = text.split_once('=')?;
+    base.find_child_by_type(&option, "keyword_comment")?;
+    let text = base.get_node_text(&base.find_child_by_type(&option, "literal")?);
     let table = option
         .parent()
         .filter(|parent| parent.kind() == "create_table")?;
     Some(CatalogComment {
         target: CatalogTarget::Symbol(table.start_byte() as u32, SymbolKind::Class),
-        text: sql_string_literal_text(value.trim())?,
+        text: sql_string_literal_text(&text)?,
     })
 }
 

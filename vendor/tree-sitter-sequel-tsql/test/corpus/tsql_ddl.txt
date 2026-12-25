@@ -193,10 +193,9 @@ CREATE TABLE [dbo].[Audit] (
             (keyword_constraint)
             name: (identifier)
             (keyword_default)
-            (list
-              (invocation
-                (object_reference
-                  name: (identifier))))))))))
+            (invocation
+              (object_reference
+                name: (identifier)))))))))
 
 ================================================================================
 T-SQL named composite primary and foreign keys

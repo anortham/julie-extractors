@@ -27,7 +27,7 @@ mod tests {
     }
 
     #[test]
-    fn parsed_view_and_recovery_trigger_body_spans_mark_source() {
+    fn parsed_view_and_trigger_body_spans_mark_source() {
         let sql = r#"
 CREATE VIEW active_workers AS
 SELECT id, name
@@ -79,13 +79,10 @@ END;
             .iter()
             .find(|symbol| symbol.name == "refresh_active_workers")
             .expect("refresh_active_workers trigger should be extracted");
-        assert!(
-            metadata_bool(trigger, "extractedFromError"),
-            "trigger should remain tagged as recovery extraction"
-        );
+        assert!(!metadata_bool(trigger, "extractedFromError"));
         assert_eq!(
             symbol_metadata_str(trigger, "bodySpanSource"),
-            Some("recovery_heuristic")
+            Some("function_body")
         );
         let trigger_body = trigger
             .body_span
@@ -107,6 +104,18 @@ END;
             !trigger_body_text.contains("CREATE TRIGGER"),
             "trigger body span must not include the declaration header"
         );
+    }
+
+    #[test]
+    fn malformed_trigger_is_recovered_with_a_heuristic_body_span() {
+        let sql = "CREATE TRIGGER refresh_active_workers AFTER INSERT ON workers\nBEGIN\n    INSERT INTO jobs (worker_id,) SELECT NEW.id +;\nEND;";
+        let symbols = extract_symbols(sql);
+        let trigger = symbols
+            .iter()
+            .find(|symbol| symbol.name == "refresh_active_workers")
+            .expect("malformed trigger should be recovered");
+        assert!(trigger.body_span.is_some());
+        assert!(body_text(sql, trigger).contains("INSERT INTO jobs"));
     }
 
     #[test]

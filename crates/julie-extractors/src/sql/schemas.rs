@@ -9,9 +9,10 @@
 //! - Domains
 //! - Types (including ENUMs)
 
-use crate::base::{BaseExtractor, Symbol, SymbolKind, SymbolOptions};
+use crate::base::{BaseExtractor, NormalizedSpan, Symbol, SymbolKind, SymbolOptions};
 use crate::sql::body_spans;
 use crate::sql::helpers::{CREATE_VIEW_RE, normalize_sql_identifier};
+use crate::sql::virtual_tables::virtual_columns;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -20,16 +21,8 @@ use tree_sitter::Node;
 
 // Invariant for every `expect` below: the pattern is a compile-time regex
 // literal validated by the test suite, so `Regex::new` cannot fail at runtime.
-static CREATE_SCHEMA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"CREATE\s+SCHEMA\s+([a-zA-Z_][a-zA-Z0-9_]*)")
-        .expect("CREATE_SCHEMA_RE literal regex must compile")
-});
-static DOMAIN_AS_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"AS\s+([A-Za-z]+(?:\(\d+(?:,\s*\d+)?\))?)")
-        .expect("DOMAIN_AS_RE literal regex must compile")
-});
 static DOMAIN_CHECK_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"CHECK\s*\(([^)]+(?:\([^)]*\)[^)]*)*)\)")
+    Regex::new(r"(?i)CHECK\s*\(([^)]+(?:\([^)]*\)[^)]*)*)\)")
         .expect("DOMAIN_CHECK_RE literal regex must compile")
 });
 static SEQUENCE_START_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -73,7 +66,11 @@ pub(super) fn extract_table_definition(
         annotations: Vec::new(),
     };
 
-    Some(base.create_symbol(&node, table_name, SymbolKind::Class, options))
+    let mut symbol = base.create_symbol(&node, table_name, SymbolKind::Class, options);
+    if let Some(columns) = base.find_child_by_type(&node, "column_definitions") {
+        base.set_body_span(&mut symbol, Some(NormalizedSpan::from_node(&columns)));
+    }
+    Some(symbol)
 }
 
 /// Extract table signature showing column count
@@ -103,10 +100,12 @@ pub(super) fn extract_view(
     node: Node,
     parent_id: Option<&str>,
 ) -> Option<Symbol> {
-    if matches!(node.kind(), "create_view" | "create_materialized_view")
-        && let Some(name_node) = declared_object_name_node(base, node)
-            .or_else(|| base.find_child_by_type(&node, "identifier"))
-            .or_else(|| base.find_child_by_type(&node, "view_name"))
+    if matches!(
+        node.kind(),
+        "create_view" | "create_materialized_view" | "alter_view"
+    ) && let Some(name_node) = declared_object_name_node(base, node)
+        .or_else(|| base.find_child_by_type(&node, "identifier"))
+        .or_else(|| base.find_child_by_type(&node, "view_name"))
     {
         let name = normalize_sql_identifier(&base.get_node_text(&name_node));
         let materialized = node.kind() == "create_materialized_view";
@@ -115,10 +114,10 @@ pub(super) fn extract_view(
         if materialized {
             metadata.insert("isMaterialized".to_string(), serde_json::Value::Bool(true));
         }
-        let keyword = if materialized {
-            "CREATE MATERIALIZED VIEW"
-        } else {
-            "CREATE VIEW"
+        let keyword = match node.kind() {
+            "create_materialized_view" => "CREATE MATERIALIZED VIEW",
+            "alter_view" => "ALTER VIEW",
+            _ => "CREATE VIEW",
         };
 
         let options = SymbolOptions {
@@ -250,7 +249,7 @@ pub(super) fn extract_trigger(
     metadata.insert("isTrigger".to_string(), Value::Bool(true));
 
     let options = SymbolOptions {
-        signature: Some(format!("TRIGGER {}", name)),
+        signature: Some(trigger_signature(base, node, &name)),
         visibility: Some(crate::base::Visibility::Public),
         parent_id: parent_id.map(|s| s.to_string()),
         doc_comment: base.find_doc_comment(&node),
@@ -263,34 +262,147 @@ pub(super) fn extract_trigger(
     Some(symbol)
 }
 
+/// A MySQL event: a body that the server runs on a schedule.
+pub(super) fn extract_event(
+    base: &mut BaseExtractor,
+    node: Node,
+    parent_id: Option<&str>,
+) -> Option<Symbol> {
+    let name_node = declared_object_name_node(base, node)?;
+    let name = normalize_sql_identifier(&base.get_node_text(&name_node));
+    let options = SymbolOptions {
+        signature: Some(format!("CREATE EVENT {name}")),
+        visibility: Some(crate::base::Visibility::Public),
+        parent_id: parent_id.map(str::to_string),
+        doc_comment: base.find_doc_comment(&node),
+        metadata: Some(HashMap::from([("isEvent".to_string(), Value::Bool(true))])),
+        annotations: Vec::new(),
+    };
+    let mut symbol = base.create_symbol(&node, name, SymbolKind::Method, options);
+    if let Some(body) = base.find_child_by_type(&node, "function_body") {
+        body_spans::set_syntax_body(base, &mut symbol, body);
+    }
+    Some(symbol)
+}
+
+/// `CREATE TRIGGER name AFTER INSERT, UPDATE ON table`, in one order for every
+/// dialect.
+fn trigger_signature(base: &BaseExtractor, node: Node, name: &str) -> String {
+    let mut signature = match node.kind() {
+        "alter_trigger" => format!("ALTER TRIGGER {name}"),
+        _ => format!("CREATE TRIGGER {name}"),
+    };
+    let mut cursor = node.walk();
+    let children: Vec<_> = node.children(&mut cursor).collect();
+    let timing = children.iter().find_map(|child| match child.kind() {
+        "keyword_before" => Some("BEFORE"),
+        "keyword_after" | "keyword_for" => Some("AFTER"),
+        "keyword_instead" => Some("INSTEAD OF"),
+        _ => None,
+    });
+    let events: Vec<_> = children
+        .iter()
+        .filter_map(|child| match child.kind() {
+            "keyword_insert" => Some("INSERT".to_string()),
+            "keyword_update" => Some("UPDATE".to_string()),
+            "keyword_delete" => Some("DELETE".to_string()),
+            "keyword_truncate" => Some("TRUNCATE".to_string()),
+            _ => None,
+        })
+        .chain(
+            node.children_by_field_name("event", &mut node.walk())
+                .map(|event| base.get_node_text(&event).to_uppercase()),
+        )
+        .collect();
+    let target = children
+        .iter()
+        .skip_while(|child| child.kind() != "keyword_on")
+        .find_map(|child| match child.kind() {
+            "object_reference" => Some(base.get_node_text(child)),
+            "keyword_database" => Some("DATABASE".to_string()),
+            "keyword_server" => Some("ALL SERVER".to_string()),
+            _ => None,
+        });
+    if let Some(timing) = timing {
+        signature.push_str(&format!(" {timing}"));
+    }
+    if !events.is_empty() {
+        signature.push_str(&format!(" {}", events.join(", ")));
+    }
+    if let Some(target) = target {
+        signature.push_str(&format!(" ON {target}"));
+    }
+    signature
+}
+
+/// Extract a SQLite `CREATE VIRTUAL TABLE` statement.
+pub(super) fn extract_virtual_table(
+    base: &mut BaseExtractor,
+    node: Node,
+    parent_id: Option<&str>,
+) -> Option<Symbol> {
+    let name_node = declared_object_name_node(base, node)?;
+    let name = normalize_sql_identifier(&base.get_node_text(&name_node));
+    let module =
+        normalize_sql_identifier(&base.get_node_text(&node.child_by_field_name("module")?));
+
+    let mut metadata = HashMap::new();
+    metadata.insert("isTable".to_string(), Value::Bool(true));
+    metadata.insert("isVirtual".to_string(), Value::Bool(true));
+    metadata.insert("module".to_string(), Value::String(module.clone()));
+    let options = SymbolOptions {
+        signature: Some(format!("CREATE VIRTUAL TABLE {name} USING {module}")),
+        visibility: Some(crate::base::Visibility::Public),
+        parent_id: parent_id.map(str::to_string),
+        doc_comment: base.find_doc_comment(&node),
+        metadata: Some(metadata),
+        annotations: Vec::new(),
+    };
+    Some(base.create_symbol(&node, name, SymbolKind::Class, options))
+}
+
+/// Extract the columns a SQLite virtual table declares.
+pub(super) fn extract_virtual_table_columns(
+    base: &mut BaseExtractor,
+    node: Node,
+    symbols: &mut Vec<Symbol>,
+    table_id: &str,
+) {
+    for column in virtual_columns(&base.content, node) {
+        let argument = column.argument;
+        let column_name = normalize_sql_identifier(&base.get_node_text(&column.name));
+        let options = SymbolOptions {
+            signature: Some(base.get_node_text(&argument)),
+            visibility: Some(crate::base::Visibility::Public),
+            parent_id: Some(table_id.to_string()),
+            ..SymbolOptions::default()
+        };
+        symbols.push(base.create_symbol(&argument, column_name, SymbolKind::Field, options));
+    }
+}
+
 /// Extract schema from CREATE SCHEMA statement
 pub(super) fn extract_schema(
     base: &mut BaseExtractor,
     node: Node,
     parent_id: Option<&str>,
 ) -> Option<Symbol> {
-    let node_text = base.get_node_text(&node);
+    let name = base
+        .find_child_by_type(&node, "identifier")
+        .map(|name| normalize_sql_identifier(&base.get_node_text(&name)))?;
 
-    if let Some(captures) = CREATE_SCHEMA_RE.captures(&node_text)
-        && let Some(schema_name) = captures.get(1)
-    {
-        let name = schema_name.as_str().to_string();
+    let mut metadata = HashMap::new();
+    metadata.insert("isSchema".to_string(), serde_json::Value::Bool(true));
+    let options = SymbolOptions {
+        signature: Some(format!("CREATE SCHEMA {}", name)),
+        visibility: Some(crate::base::Visibility::Public),
+        parent_id: parent_id.map(|s| s.to_string()),
+        doc_comment: base.find_doc_comment(&node),
+        metadata: Some(metadata),
+        annotations: Vec::new(),
+    };
 
-        let mut metadata = HashMap::new();
-        metadata.insert("isSchema".to_string(), serde_json::Value::Bool(true));
-        let options = SymbolOptions {
-            signature: Some(format!("CREATE SCHEMA {}", name)),
-            visibility: Some(crate::base::Visibility::Public),
-            parent_id: parent_id.map(|s| s.to_string()),
-            doc_comment: base.find_doc_comment(&node),
-            metadata: Some(metadata),
-            annotations: Vec::new(),
-        };
-
-        return Some(base.create_symbol(&node, name, SymbolKind::Namespace, options));
-    }
-
-    None
+    Some(base.create_symbol(&node, name, SymbolKind::Namespace, options))
 }
 
 /// Extract domain from CREATE DOMAIN statement
@@ -299,23 +411,16 @@ pub(super) fn extract_domain(
     node: Node,
     parent_id: Option<&str>,
 ) -> Option<Symbol> {
-    // Port extractDomain logic
-    // Look for domain name - it may be inside an object_reference
     let name_node = declared_object_name_node(base, node)
         .or_else(|| base.find_child_by_type(&node, "identifier"))
         .or_else(|| base.find_child_by_type(&node, "domain_name"))?;
     let name = normalize_sql_identifier(&base.get_node_text(&name_node));
 
-    // Build domain signature with base type and constraints
     let node_text = base.get_node_text(&node);
     let mut signature = format!("CREATE DOMAIN {}", name);
-
-    // Extract the base type (AS datatype); skip the clause when absent
-    if let Some(base_type) = DOMAIN_AS_RE.captures(&node_text).and_then(|c| c.get(1)) {
-        signature.push_str(&format!(" AS {}", base_type.as_str()));
+    if let Some(base_type) = super::types::column_type(&base.content, node) {
+        signature.push_str(&format!(" AS {base_type}"));
     }
-
-    // Add CHECK constraint if present; skip the clause when absent
     if let Some(check_expr) = DOMAIN_CHECK_RE.captures(&node_text).and_then(|c| c.get(1)) {
         signature.push_str(&format!(" CHECK ({})", check_expr.as_str().trim()));
     }

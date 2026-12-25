@@ -62,9 +62,9 @@
       "start_line": 26,
       "start_column": 12,
       "end_line": 26,
-      "end_column": 25,
+      "end_column": 24,
       "start_byte": 550,
-      "end_byte": 563,
+      "end_byte": 562,
       "body_span": null,
       "body_hash": null,
       "signature": "DECLARE @Removed INT",
@@ -307,20 +307,27 @@
       "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
       "start_line": 41,
       "start_column": 0,
-      "end_line": 43,
-      "end_column": 2,
+      "end_line": 46,
+      "end_column": 3,
       "start_byte": 1076,
-      "end_byte": 1149,
-      "body_span": null,
-      "body_hash": null,
-      "signature": "CREATE TRIGGER trg_Orders_Audit",
+      "end_byte": 1207,
+      "body_span": {
+        "start_line": 43,
+        "start_column": 0,
+        "end_line": 46,
+        "end_column": 3,
+        "start_byte": 1147,
+        "end_byte": 1207
+      },
+      "body_hash": "c9af10926bd0ee5583bfe1b2c86ab460",
+      "signature": "CREATE TRIGGER trg_Orders_Audit AFTER INSERT, UPDATE ON dbo.Orders",
       "doc_comment": null,
       "visibility": "Public",
       "parent_key": null,
       "metadata": {
-        "bodySpanSource": "unavailable",
-        "extractedFromError": true,
-        "isTrigger": true
+        "bodySpanSource": "function_body",
+        "isTrigger": true,
+        "schema": "dbo"
       },
       "annotations": [],
       "semantic_group": null,
@@ -415,9 +422,9 @@
         "start_line": 41,
         "start_column": 39,
         "end_line": 41,
-        "end_column": 45,
+        "end_column": 49,
         "start_byte": 1115,
-        "end_byte": 1121
+        "end_byte": 1125
       },
       "reference_site_is_exact": false,
       "confidence": "0.950",
@@ -502,6 +509,14 @@
       "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
       "line_number": 14,
       "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/tsql_semantics/source.sql:trg_Orders_Audit:41:0",
+      "callee_name": "dbo.usp_WriteAudit",
+      "kind": "calls",
+      "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
+      "line_number": 45,
+      "confidence": "1.000"
     }
   ],
   "structured_pending_relationships": [
@@ -531,6 +546,34 @@
         "end_column": 24,
         "start_byte": 335,
         "end_byte": 350
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/tsql_semantics/source.sql:trg_Orders_Audit:41:0",
+        "callee_name": "dbo.usp_WriteAudit",
+        "kind": "calls",
+        "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
+        "line_number": 45,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "dbo.usp_WriteAudit",
+        "terminal_name": "usp_WriteAudit",
+        "receiver": null,
+        "namespace_path": [
+          "dbo"
+        ],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/tsql_semantics/source.sql:trg_Orders_Audit:41:0",
+      "span": {
+        "start_line": 45,
+        "start_column": 9,
+        "end_line": 45,
+        "end_column": 27,
+        "start_byte": 1165,
+        "end_byte": 1183
       }
     }
   ],
@@ -628,7 +671,7 @@
       "confidence": "1.000",
       "receiver_type": "Orders",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -690,7 +733,7 @@
       "confidence": "1.000",
       "receiver_type": "Orders",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -814,6 +857,22 @@
       "confidence": "1.000"
     },
     {
+      "key": "fixtures/extraction/sql/tsql_semantics/source.sql:Orders:type_usage:41:43",
+      "name": "Orders",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
+      "start_line": 41,
+      "start_column": 43,
+      "end_line": 41,
+      "end_column": 49,
+      "start_byte": 1119,
+      "end_byte": 1125,
+      "containing_key": "fixtures/extraction/sql/tsql_semantics/source.sql:trg_Orders_Audit:41:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
       "key": "fixtures/extraction/sql/tsql_semantics/source.sql:Orders:type_usage:7:41",
       "name": "Orders",
       "kind": "type_usage",
@@ -862,7 +921,7 @@
       "confidence": "1.000",
       "receiver_type": "Orders",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -882,7 +941,7 @@
       "confidence": "1.000",
       "receiver_type": "Orders",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -984,7 +1043,7 @@
       "confidence": "1.000",
       "receiver_type": "Orders",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -1002,6 +1061,7 @@
       "containing_key": null,
       "target_key": null,
       "confidence": "1.000",
+      "receiver_type": "Orders",
       "metadata": {
         "access": "write"
       }
@@ -1044,7 +1104,7 @@
       "confidence": "1.000",
       "receiver_type": "Orders",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -1139,7 +1199,7 @@
       "end_column": 27,
       "start_byte": 1169,
       "end_byte": 1183,
-      "containing_key": null,
+      "containing_key": "fixtures/extraction/sql/tsql_semantics/source.sql:trg_Orders_Audit:41:0",
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
@@ -1245,44 +1305,7 @@
       "metadata": null
     }
   ],
-  "parse_diagnostics": [
-    {
-      "kind": "Error",
-      "start_line": 29,
-      "start_column": 51,
-      "end_line": 29,
-      "end_column": 52,
-      "start_byte": 715,
-      "end_byte": 716
-    },
-    {
-      "kind": "Error",
-      "start_line": 41,
-      "start_column": 0,
-      "end_line": 43,
-      "end_column": 2,
-      "start_byte": 1076,
-      "end_byte": 1149
-    },
-    {
-      "kind": "Error",
-      "start_line": 41,
-      "start_column": 36,
-      "end_line": 41,
-      "end_column": 49,
-      "start_byte": 1112,
-      "end_byte": 1125
-    },
-    {
-      "kind": "Error",
-      "start_line": 42,
-      "start_column": 6,
-      "end_line": 42,
-      "end_column": 13,
-      "start_byte": 1132,
-      "end_byte": 1139
-    }
-  ],
+  "parse_diagnostics": [],
   "structural_facts": [
     {
       "pattern_id": "sql.column_definition.v1",
@@ -1557,17 +1580,17 @@
     },
     {
       "pattern_id": "sql.trigger_definition.v1",
-      "capture_name": "error_trigger",
-      "node_kind": "ERROR",
+      "capture_name": "create_trigger",
+      "node_kind": "create_trigger",
       "language": "sql",
       "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
       "containing_key": "fixtures/extraction/sql/tsql_semantics/source.sql:trg_Orders_Audit:41:0",
       "start_line": 41,
       "start_column": 0,
-      "end_line": 43,
-      "end_column": 2,
+      "end_line": 46,
+      "end_column": 3,
       "start_byte": 1076,
-      "end_byte": 1149,
+      "end_byte": 1207,
       "confidence": "1.000",
       "metadata": {
         "event": "insert",
@@ -1577,6 +1600,7 @@
         ],
         "pattern_version": 1,
         "query_family": "schema_structure",
+        "schema_name": "dbo",
         "target_table": "Orders",
         "timing": "after",
         "trigger_name": "trg_Orders_Audit"
@@ -1659,18 +1683,18 @@
       "algorithm_id": "julie-sql-complexity-v1",
       "language": "sql",
       "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
-      "covered_lines": 3,
-      "covered_bytes": 73,
+      "covered_lines": 6,
+      "covered_bytes": 132,
       "decision_count": 0,
       "loop_count": 0,
       "max_nesting_depth": 0,
       "parameter_count": null,
       "start_line": 41,
       "start_column": 0,
-      "end_line": 43,
-      "end_column": 2,
+      "end_line": 46,
+      "end_column": 4,
       "start_byte": 1076,
-      "end_byte": 1149,
+      "end_byte": 1208,
       "metadata": {
         "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
         "metric_version": 1
@@ -1730,7 +1754,7 @@
       "end_column": 46,
       "start_byte": 1194,
       "end_byte": 1202,
-      "containing_key": null,
+      "containing_key": "fixtures/extraction/sql/tsql_semantics/source.sql:trg_Orders_Audit:41:0",
       "confidence": "1.000"
     },
     {
@@ -1845,6 +1869,19 @@
       "kind": "string_literal",
       "language": "sql",
       "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
+      "containing_key": "fixtures/extraction/sql/tsql_semantics/source.sql:trg_Orders_Audit:41:0",
+      "start_line": 45,
+      "start_column": 38,
+      "end_line": 45,
+      "end_column": 46,
+      "start_byte": 1194,
+      "end_byte": 1202,
+      "metadata": null
+    },
+    {
+      "kind": "string_literal",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
       "containing_key": "fixtures/extraction/sql/tsql_semantics/source.sql:usp_Drain:23:0",
       "start_line": 31,
       "start_column": 63,
@@ -1878,19 +1915,6 @@
       "end_column": 61,
       "start_byte": 1045,
       "end_byte": 1070,
-      "metadata": null
-    },
-    {
-      "kind": "string_literal",
-      "language": "sql",
-      "file_path": "fixtures/extraction/sql/tsql_semantics/source.sql",
-      "containing_key": null,
-      "start_line": 45,
-      "start_column": 38,
-      "end_line": 45,
-      "end_column": 46,
-      "start_byte": 1194,
-      "end_byte": 1202,
       "metadata": null
     },
     {

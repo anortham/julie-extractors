@@ -243,7 +243,7 @@
       "confidence": "1.000",
       "receiver_type": "Workers",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -359,7 +359,7 @@
       "confidence": "1.000",
       "receiver_type": "Workers",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {

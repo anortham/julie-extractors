@@ -1,0 +1,1243 @@
+================================================================================
+T-SQL statements without semicolons
+================================================================================
+
+SELECT 1
+SELECT a FROM t
+UPDATE t SET a = 1
+GO
+PRINT 'x'
+GO
+DELETE FROM t WHERE a = 1
+INSERT INTO t (a) VALUES (1)
+GO
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (literal))))
+  (go_statement)
+  (statement
+    (print_statement
+      (keyword_print)
+      (literal)))
+  (go_statement)
+  (statement
+    (delete
+      (keyword_delete))
+    (from
+      (keyword_from)
+      (object_reference
+        (identifier))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (list
+        (column
+          (identifier)))
+      (keyword_values)
+      (list
+        (literal))))
+  (go_statement))
+
+================================================================================
+T-SQL IF ELSE IF chain
+================================================================================
+
+IF @a = 1
+ SELECT 1
+ELSE IF @a = 2
+BEGIN
+ SELECT 2
+END
+ELSE
+ PRINT 'x'
+GO
+
+--------------------------------------------------------------------------------
+
+(program
+  (if_statement
+    (keyword_if)
+    (binary_expression
+      (field
+        (identifier))
+      (literal))
+    (statement
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (literal)))))
+    (keyword_else)
+    (if_statement
+      (keyword_if)
+      (binary_expression
+        (field
+          (identifier))
+        (literal))
+      (begin_end_block
+        (keyword_begin)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (keyword_end))
+      (keyword_else)
+      (statement
+        (print_statement
+          (keyword_print)
+          (literal)))))
+  (go_statement))
+
+================================================================================
+T-SQL IF ELSE with terminated branches
+================================================================================
+
+IF @a = 1 SELECT 1; ELSE SELECT 2;
+
+--------------------------------------------------------------------------------
+
+(program
+  (if_statement
+    (keyword_if)
+    (binary_expression
+      (field
+        (identifier))
+      (literal))
+    (statement
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (literal)))))
+    (keyword_else)
+    (statement
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (literal)))))))
+
+================================================================================
+T-SQL statement boundaries skip comments
+================================================================================
+
+SELECT 1 -- a
+/* b */ -- c
+SELECT 2 /* SELECT */
+-- END
+IF 1 = 1 -- x
+ SELECT 3 -- y
+ -- z
+ELSE /* e */ SELECT 4; -- t
+SELECT a - b, c / d FROM t
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal)))))
+  (comment)
+  (marginalia)
+  (comment)
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal)))))
+  (marginalia)
+  (comment)
+  (if_statement
+    (keyword_if)
+    (binary_expression
+      (literal)
+      (literal))
+    (comment)
+    (statement
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (literal)))))
+    (comment)
+    (comment)
+    (keyword_else)
+    (marginalia)
+    (statement
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (literal))))))
+  (comment)
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (field
+              (identifier))))
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (field
+              (identifier))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+T-SQL procedure body without BEGIN
+================================================================================
+
+CREATE PROCEDURE p AS
+BEGIN
+ SELECT 1
+END
+SELECT 2
+GO
+CREATE PROC q AS
+IF 1 = 1
+ SELECT 1
+ELSE
+ SELECT 2
+DECLARE @x int = 1
+BEGIN
+ SELECT 3
+END
+GO
+SELECT 4
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_body
+        (keyword_as)
+        (keyword_begin)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (keyword_end)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal))))))))
+  (go_statement)
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_body
+        (keyword_as)
+        (if_statement
+          (keyword_if)
+          (binary_expression
+            (literal)
+            (literal))
+          (statement
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (literal)))))
+          (keyword_else)
+          (statement
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (literal))))))
+        (var_declarations
+          (keyword_declare)
+          (var_declaration
+            (identifier)
+            (int
+              (keyword_int))
+            (literal)))
+        (begin_end_block
+          (keyword_begin)
+          (statement
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (literal)))))
+          (keyword_end)))))
+  (go_statement)
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+T-SQL transaction across batches
+================================================================================
+
+BEGIN TRANSACTION
+GO
+ALTER TABLE t ADD a int
+GO
+UPDATE t SET a = 1
+GO
+COMMIT TRANSACTION
+GO
+
+--------------------------------------------------------------------------------
+
+(program
+  (transaction
+    (keyword_begin)
+    (keyword_transaction)
+    (go_statement)
+    (statement
+      (alter_table
+        (keyword_alter)
+        (keyword_table)
+        (object_reference
+          (identifier))
+        (add_column
+          (keyword_add)
+          (column_definition
+            (identifier)
+            (int
+              (keyword_int))))))
+    (go_statement)
+    (statement
+      (update
+        (keyword_update)
+        (relation
+          (object_reference
+            (identifier)))
+        (keyword_set)
+        (assignment
+          (field
+            (identifier))
+          (literal))))
+    (go_statement)
+    (keyword_commit)
+    (keyword_transaction))
+  (go_statement))
+
+================================================================================
+T-SQL TRY CATCH
+================================================================================
+
+BEGIN TRY
+ BEGIN TRAN
+ IF @a = 1 SELECT 1 ELSE SELECT 2
+ BEGIN
+  SELECT 3
+ END
+ COMMIT TRAN
+END TRY
+BEGIN CATCH
+ IF @@TRANCOUNT > 0 ROLLBACK TRAN
+ DECLARE @m nvarchar(10) = ERROR_MESSAGE()
+ RAISERROR(@m, 16, 1)
+ ;THROW
+END CATCH
+GO
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (try_catch_statement
+      (keyword_begin)
+      (keyword_try)
+      (statement
+        (tsql_transaction_action
+          (keyword_begin)
+          (keyword_tran)))
+      (if_statement
+        (keyword_if)
+        (binary_expression
+          (field
+            (identifier))
+          (literal))
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (keyword_else)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal))))))
+      (begin_end_block
+        (keyword_begin)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (keyword_end))
+      (statement
+        (tsql_transaction_action
+          (keyword_commit)
+          (keyword_tran)))
+      (keyword_end)
+      (keyword_try)
+      (keyword_begin)
+      (keyword_catch)
+      (if_statement
+        (keyword_if)
+        (binary_expression
+          (unary_expression
+            (op_unary_other)
+            (field
+              (identifier)))
+          (literal))
+        (statement
+          (tsql_transaction_action
+            (keyword_rollback)
+            (keyword_tran))))
+      (var_declarations
+        (keyword_declare)
+        (var_declaration
+          (identifier)
+          (nvarchar
+            (keyword_nvarchar)
+            (literal))
+          (invocation
+            (object_reference
+              (identifier)))))
+      (statement
+        (raiserror_statement
+          (keyword_raiserror)
+          (field
+            (identifier))
+          (literal)
+          (literal)))
+      (statement
+        (throw_statement
+          (keyword_throw)))
+      (keyword_end)
+      (keyword_catch)))
+  (go_statement))
+
+================================================================================
+T-SQL trigger
+================================================================================
+
+CREATE TRIGGER dbo.trg ON dbo.O AFTER INSERT, UPDATE AS
+BEGIN
+ SET NOCOUNT ON;
+ INSERT INTO a (b) SELECT i.b FROM inserted i;
+END
+GO
+CREATE OR ALTER TRIGGER dbo.trg2 ON dbo.O FOR DELETE AS BEGIN SELECT 1; END;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_trigger
+      (keyword_create)
+      (keyword_trigger)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_after)
+      (keyword_insert)
+      (keyword_update)
+      (function_body
+        (keyword_as)
+        (keyword_begin)
+        (statement
+          (set_statement
+            (keyword_set)
+            (keyword_nocount)
+            (keyword_on)))
+        (statement
+          (insert
+            (keyword_insert)
+            (keyword_into)
+            (object_reference
+              (identifier))
+            (list
+              (column
+                (identifier)))
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (field
+                    (object_reference
+                      (identifier))
+                    (identifier)))))
+            (from
+              (keyword_from)
+              (relation
+                (object_reference
+                  (identifier))
+                (identifier)))))
+        (keyword_end))))
+  (go_statement)
+  (statement
+    (create_trigger
+      (keyword_create)
+      (keyword_or)
+      (keyword_alter)
+      (keyword_trigger)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_for)
+      (keyword_delete)
+      (function_body
+        (keyword_as)
+        (keyword_begin)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (keyword_end)))))
+
+================================================================================
+T-SQL cursor
+================================================================================
+
+SELECT 1
+OPEN c
+FETCH FROM c INTO @a
+WHILE @@FETCH_STATUS = 0
+BEGIN
+ FETCH NEXT FROM c INTO @a
+END
+CLOSE c
+DEALLOCATE c
+SELECT a FROM t ORDER BY a OFFSET 0 ROWS
+FETCH NEXT 5 ROWS ONLY
+GO
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal)))))
+  (statement
+    (open_cursor_statement
+      (keyword_open)
+      (identifier)))
+  (statement
+    (fetch_cursor_statement
+      (keyword_fetch)
+      (keyword_from)
+      (identifier)
+      (keyword_into)
+      (identifier)))
+  (statement
+    (while_statement
+      (keyword_while)
+      (binary_expression
+        (unary_expression
+          (op_unary_other)
+          (field
+            (identifier)))
+        (literal))
+      (keyword_begin)
+      (statement
+        (fetch_cursor_statement
+          (keyword_fetch)
+          (keyword_next)
+          (keyword_from)
+          (identifier)
+          (keyword_into)
+          (identifier)))
+      (keyword_end)))
+  (statement
+    (close_cursor_statement
+      (keyword_close)
+      (identifier)))
+  (statement
+    (deallocate_cursor_statement
+      (keyword_deallocate)
+      (identifier)))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (order_by
+        (keyword_order)
+        (keyword_by)
+        (order_target
+          (field
+            (identifier))))
+      (offset_fetch
+        (keyword_offset)
+        (literal)
+        (keyword_rows)
+        (keyword_fetch)
+        (keyword_next)
+        (literal)
+        (keyword_rows)
+        (keyword_only))))
+  (go_statement))
+
+================================================================================
+T-SQL label and GOTO
+================================================================================
+
+GOTO done;
+done:
+SELECT 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (goto_statement
+      (keyword_goto)
+      (identifier)))
+  (statement
+    (label_statement
+      (identifier)))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+T-SQL DELETE forms
+================================================================================
+
+DELETE rc
+FROM dbo.R rc
+WHERE rc.a IN (1) AND (EXISTS (SELECT 1 FROM #b b WHERE b.r = rc.r));
+DELETE a FROM t a JOIN u ON u.a = a.a WHERE u.b = 1;
+DELETE dbo.t WHERE a = 1;
+DELETE t;
+DELETE FROM a FROM t a INNER JOIN u ON u.x = a.x;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (delete
+      (keyword_delete))
+    (object_reference
+      (identifier))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier))
+        (identifier))
+      (where
+        (keyword_where)
+        (binary_expression
+          (binary_expression
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (keyword_in)
+            (list
+              (literal)))
+          (keyword_and)
+          (parenthesized_expression
+            (exists
+              (keyword_exists)
+              (subquery
+                (select
+                  (keyword_select)
+                  (select_expression
+                    (term
+                      (literal))))
+                (from
+                  (keyword_from)
+                  (relation
+                    (object_reference
+                      (identifier))
+                    (identifier))
+                  (where
+                    (keyword_where)
+                    (binary_expression
+                      (field
+                        (object_reference
+                          (identifier))
+                        (identifier))
+                      (field
+                        (object_reference
+                          (identifier))
+                        (identifier))))))))))))
+  (statement
+    (delete
+      (keyword_delete))
+    (object_reference
+      (identifier))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))
+        (identifier))
+      (join
+        (keyword_join)
+        (relation
+          (object_reference
+            (identifier)))
+        (keyword_on)
+        (binary_expression
+          (field
+            (object_reference
+              (identifier))
+            (identifier))
+          (field
+            (object_reference
+              (identifier))
+            (identifier))))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (object_reference
+              (identifier))
+            (identifier))
+          (literal)))))
+  (statement
+    (delete
+      (keyword_delete))
+    (from
+      (object_reference
+        (identifier)
+        (identifier))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (statement
+    (delete
+      (keyword_delete))
+    (from
+      (object_reference
+        (identifier))))
+  (statement
+    (delete
+      (keyword_delete))
+    (from
+      (keyword_from)
+      (object_reference
+        (identifier))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier))
+          (identifier))
+        (join
+          (keyword_inner)
+          (keyword_join)
+          (relation
+            (object_reference
+              (identifier)))
+          (keyword_on)
+          (binary_expression
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (field
+              (object_reference
+                (identifier))
+              (identifier))))))))
+
+================================================================================
+T-SQL UPDATE with OUTPUT
+================================================================================
+
+UPDATE x SET x.n = 1 OUTPUT INSERTED.n FROM dbo.t AS x WITH (UPDLOCK) JOIN u ON u.a = x.a WHERE u.b = 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (object_reference
+            (identifier))
+          (identifier))
+        (literal))
+      (tsql_output_clause
+        (keyword_output)
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier))))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier)
+            (identifier))
+          (keyword_as)
+          (identifier))
+        (table_hint
+          (keyword_with)
+          (tsql_option_name))
+        (join
+          (keyword_join)
+          (relation
+            (object_reference
+              (identifier)))
+          (keyword_on)
+          (binary_expression
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (field
+              (object_reference
+                (identifier))
+              (identifier))))
+        (where
+          (keyword_where)
+          (binary_expression
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (literal)))))))
+
+================================================================================
+T-SQL APPLY
+================================================================================
+
+SELECT a.x, b.y FROM t a CROSS APPLY dbo.f(a.x) b OUTER APPLY (SELECT TOP (1) y FROM u WHERE u.x = a.x ORDER BY y DESC) c;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))
+        (identifier))
+      (apply_join
+        (keyword_cross)
+        (keyword_apply)
+        (relation
+          (invocation
+            (object_reference
+              (identifier)
+              (identifier))
+            (term
+              (field
+                (object_reference
+                  (identifier))
+                (identifier))))
+          (identifier)))
+      (apply_join
+        (keyword_outer)
+        (keyword_apply)
+        (relation
+          (subquery
+            (select
+              (keyword_select)
+              (top_clause
+                (keyword_top)
+                (parenthesized_expression
+                  (literal)))
+              (select_expression
+                (term
+                  (field
+                    (identifier)))))
+            (from
+              (keyword_from)
+              (relation
+                (object_reference
+                  (identifier)))
+              (where
+                (keyword_where)
+                (binary_expression
+                  (field
+                    (object_reference
+                      (identifier))
+                    (identifier))
+                  (field
+                    (object_reference
+                      (identifier))
+                    (identifier))))
+              (order_by
+                (keyword_order)
+                (keyword_by)
+                (order_target
+                  (field
+                    (identifier))
+                  (direction
+                    (keyword_desc))))))
+          (identifier))))))
+
+================================================================================
+T-SQL PIVOT
+================================================================================
+
+SELECT * FROM (SELECT a, b, c FROM t) s PIVOT (SUM(c) FOR b IN ([x], [y])) p;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (subquery
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (field
+                  (identifier)))
+              (term
+                (field
+                  (identifier)))
+              (term
+                (field
+                  (identifier)))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))))
+        (identifier))
+      (pivot_clause
+        (keyword_pivot)
+        (invocation
+          (object_reference
+            (identifier))
+          (term
+            (field
+              (identifier))))
+        (keyword_for)
+        (object_reference
+          (identifier))
+        (keyword_in)
+        (identifier)
+        (identifier)
+        (identifier)))))
+
+================================================================================
+T-SQL OFFSET FETCH
+================================================================================
+
+SELECT a FROM t ORDER BY a OFFSET @o ROWS FETCH NEXT @n ROWS ONLY;
+SELECT a FROM t ORDER BY a OFFSET 5 ROWS;
+SELECT a FROM t ORDER BY a LIMIT 5 OFFSET 2;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (order_by
+        (keyword_order)
+        (keyword_by)
+        (order_target
+          (field
+            (identifier))))
+      (offset_fetch
+        (keyword_offset)
+        (field
+          (identifier))
+        (keyword_rows)
+        (keyword_fetch)
+        (keyword_next)
+        (field
+          (identifier))
+        (keyword_rows)
+        (keyword_only))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (order_by
+        (keyword_order)
+        (keyword_by)
+        (order_target
+          (field
+            (identifier))))
+      (offset_fetch
+        (keyword_offset)
+        (literal)
+        (keyword_rows))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (order_by
+        (keyword_order)
+        (keyword_by)
+        (order_target
+          (field
+            (identifier))))
+      (limit
+        (keyword_limit)
+        (literal)
+        (offset
+          (keyword_offset)
+          (literal))))))
+
+================================================================================
+T-SQL names that are also statement words
+================================================================================
+
+SELECT a print, b open, c close FROM t break WHERE d = 1;
+SELECT t.use, use.a FROM t;
+SELECT a go FROM t go;
+SELECT call, lock, do, mode, get, exit, loop, type, current, exception FROM t;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier))
+          (identifier))
+        (term
+          (field
+            (identifier))
+          (identifier))
+        (term
+          (field
+            (identifier))
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))
+        (identifier))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier))
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))
+        (identifier))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))

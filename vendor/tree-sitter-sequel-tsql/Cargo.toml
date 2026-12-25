@@ -1,7 +1,7 @@
 [package]
 name = "tree-sitter-sequel-tsql"
 description = "Locally patched tree-sitter grammar for SQL with T-SQL extensions"
-version = "0.4.2-julie.2"
+version = "0.4.2-julie.3"
 authors = ["derek stride", "jamie8johnson"]
 license = "MIT"
 readme = "README.md"

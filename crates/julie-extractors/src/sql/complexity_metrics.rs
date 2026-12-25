@@ -82,7 +82,7 @@ fn metric_for_scope(
     root: &Node<'_>,
 ) -> ComplexityMetric {
     let mut stats = SqlComplexityStats::default();
-    collect_stats(*root, source, input.span, 0, 0, &mut stats);
+    collect_stats(*root, None, source, input.span, 0, 0, &mut stats);
     let identity = input.symbol_id.as_deref().unwrap_or("file");
     let metadata = HashMap::from([
         (
@@ -127,6 +127,7 @@ fn metric_for_scope(
 
 fn collect_stats(
     node: Node<'_>,
+    parent: Option<Node<'_>>,
     source: &str,
     span: NormalizedSpan,
     current_depth: u32,
@@ -144,19 +145,31 @@ fn collect_stats(
     let kind = node.kind();
     let nesting_container = matches!(
         kind,
-        "select" | "subquery" | "cte" | "with_clause" | "if_statement" | "while_statement"
+        "select"
+            | "subquery"
+            | "cte"
+            | "with_clause"
+            | "if_statement"
+            | "while_statement"
+            | "for_statement"
+            | "loop_statement"
+            | "case_statement"
     );
     let mut next_depth = current_depth;
 
     if contains(span, node) {
         let text = node.utf8_text(source.as_bytes()).unwrap_or("");
-        if is_leaf_decision_signal(node, source, span, kind, text) || is_branch_signal(node) {
+        if is_leaf_decision_signal(node, source, span, kind, text) || is_branch_signal(node, parent)
+        {
             stats.decision_count += 1;
         }
-        if matches!(kind, "while" | "while_statement") {
+        if matches!(
+            kind,
+            "while" | "while_statement" | "for_statement" | "loop_statement"
+        ) {
             stats.loop_count += 1;
         }
-        if nesting_container {
+        if nesting_container && !is_else_if(node, parent) {
             next_depth = current_depth + 1;
             stats.max_nesting_depth = stats.max_nesting_depth.max(next_depth);
         }
@@ -168,29 +181,64 @@ fn collect_stats(
 
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        collect_stats(child, source, span, next_depth, child_depth, stats);
+        collect_stats(
+            child,
+            Some(node),
+            source,
+            span,
+            next_depth,
+            child_depth,
+            stats,
+        );
     }
+}
+
+/// `ELSE IF` continues its chain, so it nests no deeper than the first `IF`.
+fn is_else_if(node: Node<'_>, parent: Option<Node<'_>>) -> bool {
+    node.kind() == "if_statement"
+        && parent.is_some_and(|parent| {
+            parent
+                .child_by_field_name("alternative")
+                .is_some_and(|alternative| alternative.id() == node.id())
+        })
 }
 
 fn is_decision_signal(kind: &str, text: &str) -> bool {
     match kind {
-        "join" | "union" | "intersect" | "except" | "where" | "having" | "if_statement"
+        "join"
+        | "cross_join"
+        | "apply_join"
+        | "lateral_join"
+        | "lateral_cross_join"
+        | "where"
+        | "having"
+        | "if_statement"
+        | "elsif_clause"
+        | "exception_handler"
+        | "try_catch_statement"
         | "when_clause" => true,
         "ERROR" => is_error_predicate_fragment(text),
         _ => false,
     }
 }
 
-/// Each `WHEN` of a `CASE` and each `AND`/`OR` operator adds a branch.
-fn is_branch_signal(node: Node<'_>) -> bool {
+/// Each `WHEN` of a `CASE`, each `AND`/`OR` operator, and each `UNION`,
+/// `INTERSECT`, or `EXCEPT` adds a branch.
+fn is_branch_signal(node: Node<'_>, parent: Option<Node<'_>>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
     match node.kind() {
-        "keyword_when" => node.parent().is_some_and(|parent| parent.kind() == "case"),
-        "keyword_and" | "keyword_or" => node.parent().is_some_and(|parent| {
+        "keyword_when" => parent.kind() == "case",
+        "keyword_union" | "keyword_intersect" | "keyword_except" => {
+            parent.kind() == "set_operation"
+        }
+        "keyword_and" | "keyword_or" => {
             parent.kind() == "binary_expression"
                 && parent
                     .child_by_field_name("operator")
                     .is_some_and(|operator| operator.id() == node.id())
-        }),
+        }
         _ => false,
     }
 }
@@ -301,7 +349,9 @@ fn routine_body_span_from_node(node: Node<'_>, source: &str) -> Option<Normalize
         "compound_statement"
             | "block"
             | "begin_end"
+            | "create_event"
             | "create_trigger"
+            | "alter_trigger"
             | "create_function"
             | "create_procedure"
             | "create_function_statement"

@@ -7733,6 +7733,31 @@
           "name": "tsql_administration",
           "source": "fixtures/extraction/sql/tsql_administration/source.sql",
           "expected": "fixtures/extraction/sql/tsql_administration/expected.json"
+        },
+        {
+          "name": "tsql_scripts",
+          "source": "fixtures/extraction/sql/tsql_scripts/source.sql",
+          "expected": "fixtures/extraction/sql/tsql_scripts/expected.json"
+        },
+        {
+          "name": "pg_routines",
+          "source": "fixtures/extraction/sql/pg_routines/source.sql",
+          "expected": "fixtures/extraction/sql/pg_routines/expected.json"
+        },
+        {
+          "name": "sqlite_schema",
+          "source": "fixtures/extraction/sql/sqlite_schema/source.sql",
+          "expected": "fixtures/extraction/sql/sqlite_schema/expected.json"
+        },
+        {
+          "name": "mysql_scripts",
+          "source": "fixtures/extraction/sql/mysql_scripts/source.sql",
+          "expected": "fixtures/extraction/sql/mysql_scripts/expected.json"
+        },
+        {
+          "name": "dialect_queries",
+          "source": "fixtures/extraction/sql/dialect_queries/source.sql",
+          "expected": "fixtures/extraction/sql/dialect_queries/expected.json"
         }
       ],
       "target_capabilities": {

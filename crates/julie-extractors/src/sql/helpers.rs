@@ -18,6 +18,18 @@ pub(super) static SQL_TYPE_RE: LazyLock<Regex> = LazyLock::new(|| {
 pub(super) static CREATE_VIEW_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"CREATE\s+VIEW\s+([a-zA-Z_][a-zA-Z0-9_]*)\s+AS").unwrap());
 
+/// Words and names that only T-SQL scripts hold.
+static TSQL_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?im)^[ \t]*GO[ \t]*\r?$|\bdbo\.|\[\w+\]\.\[|\bDECLARE\s+@|\bNVARCHAR\b|\bNOLOCK\b|\bCREATE\s+OR\s+ALTER\b",
+    )
+    .unwrap()
+});
+
+pub(super) fn is_tsql(content: &str) -> bool {
+    TSQL_RE.is_match(content)
+}
+
 pub(crate) fn normalize_sql_identifier(raw: &str) -> String {
     let trimmed = raw.trim();
     if let Some(inner) = trimmed

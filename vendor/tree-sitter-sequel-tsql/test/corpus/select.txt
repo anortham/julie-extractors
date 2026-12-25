@@ -3056,13 +3056,16 @@ CROSS JOIN UNNEST(numbers) WITH ORDINALITY AS t (n, a);
               (identifier))
             (term
               (field
-                (identifier)))))
-        (keyword_with)
-        (keyword_ordinality)
-        (keyword_as)
-        (identifier)
-        (identifier)
-        (identifier)))))
+                (identifier))))
+          (keyword_with)
+          (keyword_ordinality)
+          (keyword_as)
+          (identifier)
+          (list
+            (column
+              (identifier))
+            (column
+              (identifier))))))))
 
 ================================================================================
 Simple select into
@@ -3079,12 +3082,12 @@ SELECT col into alpha FROM my_table;
       (select_expression
         (term
           value: (field
-              name: (identifier)))))
+            name: (identifier)))))
     (keyword_into)
     (select_expression
       (term
         value: (field
-            name: (identifier))))
+          name: (identifier))))
     (from
       (keyword_from)
       (relation

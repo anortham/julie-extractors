@@ -10,11 +10,12 @@ use tree_sitter::Node;
 use super::SqlExtractor;
 
 /// `SETOF orders` resolves to `orders`; `NUMERIC(12,2)` and `TEXT[]` resolve
-/// to their base names and keep the full text as `declared`.
+/// to their base names and keep the full text as `declared`. So does
+/// PL/pgSQL `orders%ROWTYPE`.
 const SQL_TYPE_RULES: TypeNameRules = TypeNameRules {
     nullable_suffixes: &[],
     reference_prefixes: &["SETOF", "setof", "Setof"],
-    generic_open: &['(', '['],
+    generic_open: &['(', '[', '%'],
 };
 
 impl SqlExtractor {
@@ -27,8 +28,9 @@ impl SqlExtractor {
                 .cloned()
                 .or_else(|| bare_parameter_type(symbol));
             if let Some(declared_type) = declared_type {
-                self.base.record_declared_type_fact(
+                self.base.record_declared_type_fact_with_declared(
                     &symbol.id,
+                    &type_name(&declared_type),
                     &declared_type,
                     &SQL_TYPE_RULES,
                     false,
@@ -36,6 +38,41 @@ impl SqlExtractor {
             }
         }
     }
+}
+
+/// The type a declaration names, without the words around it: the variable in
+/// `RETURNS @rows TABLE (...)` and the fields in `interval day to second`.
+fn type_name(declared: &str) -> String {
+    let declared = match declared.split_once(' ') {
+        Some((variable, declared)) if variable.starts_with('@') => declared,
+        Some((interval, _)) if interval.eq_ignore_ascii_case("interval") => interval,
+        _ => declared,
+    };
+    without_name_quotes(declared)
+}
+
+/// `[dbo].[OrderList]` names the type `dbo.OrderList`. A `[` directly after a
+/// name, or before a size, is an array suffix and stays.
+fn without_name_quotes(declared: &str) -> String {
+    let mut name = String::with_capacity(declared.len());
+    let mut closer = None;
+    let mut chars = declared.chars().peekable();
+    while let Some(c) = chars.next() {
+        let is_array_size = c == '['
+            && !name.is_empty()
+            && chars
+                .peek()
+                .is_some_and(|next| *next == ']' || next.is_ascii_digit());
+        let starts_name = !is_array_size && (name.is_empty() || name.ends_with(['.', ' ']));
+        match (closer, c) {
+            (Some(end), _) if c == end => closer = None,
+            (Some(_), _) => name.push(c),
+            (None, '[') if starts_name => closer = Some(']'),
+            (None, '"' | '`') if starts_name => closer = Some(c),
+            (None, _) => name.push(c),
+        }
+    }
+    name
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,9 +101,21 @@ fn collect_declared_types(
     if !should_visit_tree_depth(depth) {
         return;
     }
+    if node.kind() == "create_virtual_table" {
+        for column in super::virtual_tables::virtual_columns(&base.content, node) {
+            if let Some(declared_type) = column.type_text {
+                let start = column.argument.start_byte() as u32;
+                declared.insert((start, Slot::Column), declared_type);
+            }
+        }
+    }
     let entry = match node.kind() {
-        "column_definition" => column_type(base, node).map(|ty| (Slot::Column, ty)),
-        "function_argument" | "function_declaration" | "var_declaration" => {
+        "column_definition" => column_type(&base.content, node).map(|ty| (Slot::Column, ty)),
+        "create_domain" => column_type(&base.content, node).map(|ty| (Slot::Other, ty)),
+        "function_argument"
+        | "function_declaration"
+        | "var_declaration"
+        | "declare_cursor_statement" => {
             named_declaration_type(base, node).map(|ty| (Slot::Variable, ty))
         }
         "create_function" | "alter_function" => {
@@ -86,31 +135,82 @@ fn collect_declared_types(
     }
 }
 
-pub(super) fn column_type(base: &BaseExtractor, column: Node) -> Option<String> {
+/// The declared type of a column or a domain, with its size and array suffix.
+pub(crate) fn column_type(content: &str, column: Node) -> Option<String> {
     let mut cursor = column.walk();
-    let type_nodes: Vec<Node> = column
+    let mut type_nodes: Vec<Node> = column
         .children_by_field_name("type", &mut cursor)
         .chain(column.child_by_field_name("custom_type"))
         .collect();
-    span_text(base, type_nodes.first()?, type_nodes.last()?)
+    type_nodes.sort_by_key(Node::start_byte);
+    span_text(content, type_nodes.first()?, &type_end(*type_nodes.last()?))
 }
 
-/// `name TYPE ...`: the type is the node after the name, plus an array
-/// suffix (`TEXT[]`).
+/// The last node of a type: its size (`[varchar](32)`), array suffix
+/// (`TEXT[]`), or `%ROWTYPE` can follow the type name as separate nodes.
+fn type_end(type_node: Node) -> Node {
+    let mut end = type_node;
+    while let Some(next) = end.next_sibling() {
+        end = match next.kind() {
+            "(" => {
+                let mut close = next;
+                while close.kind() != ")" {
+                    let Some(sibling) = close.next_sibling() else {
+                        return end;
+                    };
+                    close = sibling;
+                }
+                close
+            }
+            "%" => match next.next_sibling() {
+                Some(anchor) => anchor,
+                None => return end,
+            },
+            "array_size_definition" => next,
+            _ => return end,
+        };
+    }
+    end
+}
+
+/// `name TYPE ...`: the type is the node after the name. `ALIAS FOR` declares
+/// no type.
 pub(super) fn named_declaration_type(base: &BaseExtractor, declaration: Node) -> Option<String> {
-    let name = base.find_child_by_type(&declaration, "identifier")?;
+    if declaration.kind() == "declare_cursor_statement" {
+        return Some("CURSOR".to_string());
+    }
+    let name = *declared_name_nodes(declaration).last()?;
     let mut type_node = name.next_named_sibling()?;
-    if type_node.kind() == "keyword_as" {
+    while matches!(type_node.kind(), "keyword_as" | "keyword_constant") {
         type_node = type_node.next_named_sibling()?;
     }
-    if matches!(type_node.kind(), "literal" | "keyword_default") {
+    if matches!(
+        type_node.kind(),
+        "literal" | "keyword_default" | "keyword_alias"
+    ) {
         return None;
     }
-    let last = type_node
-        .next_named_sibling()
-        .filter(|node| node.kind() == "array_size_definition")
-        .unwrap_or(type_node);
-    span_text(base, &type_node, &last)
+    span_text(&base.content, &type_node, &type_end(type_node))
+}
+
+/// The names a declaration gives one type: `a` and `b` in MySQL
+/// `DECLARE a, b INT`.
+pub(super) fn declared_name_nodes(declaration: Node) -> Vec<Node> {
+    let mut cursor = declaration.walk();
+    let children: Vec<Node> = declaration.children(&mut cursor).collect();
+    let Some(first) = children
+        .iter()
+        .position(|child| child.kind() == "identifier")
+    else {
+        return Vec::new();
+    };
+    let others = children[first + 1..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .take_while(|[separator, name]| separator.kind() == "," && name.kind() == "identifier")
+        .map(|[_, name]| *name);
+    std::iter::once(children[first]).chain(others).collect()
 }
 
 /// The type after `RETURNS`: `TEXT`, `NUMERIC(12,2)`, `SETOF orders`,
@@ -122,7 +222,7 @@ pub(super) fn routine_return_type(base: &BaseExtractor, routine: &Node) -> Optio
     let parts: Vec<Node> = children
         .take_while(|child| !ends_return_clause(child.kind()))
         .collect();
-    span_text(base, parts.first()?, parts.last()?)
+    span_text(&base.content, parts.first()?, parts.last()?)
 }
 
 fn ends_return_clause(kind: &str) -> bool {
@@ -133,8 +233,8 @@ fn ends_return_clause(kind: &str) -> bool {
         )
 }
 
-fn span_text(base: &BaseExtractor, first: &Node, last: &Node) -> Option<String> {
-    let text = base.content.get(first.start_byte()..last.end_byte())?;
+pub(super) fn span_text(content: &str, first: &Node, last: &Node) -> Option<String> {
+    let text = content.get(first.start_byte()..last.end_byte())?;
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (!text.is_empty()).then_some(text)
 }

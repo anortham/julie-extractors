@@ -101,7 +101,71 @@ classification: compatible
 
 A file with one of these forms can gain table, column, constraint and index
 rows that error recovery dropped, and loses the matching `parse_diagnostics`
-rows. SQLite schema 9 and extraction contract 4 are unchanged. Rescan existing
+rows.
+
+`sql-script-syntax-v1` moves the vendored SQL grammar to `0.4.2-julie.3`:
+
+- Scripts without semicolons now parse cleanly. So do T-SQL control flow,
+  `TRY`/`CATCH`, cursors, hints, `OUTPUT`, `APPLY` and `CREATE TRIGGER ... ON`.
+- PL/pgSQL routine and `DO` bodies parse as statements. A body in another
+  language, such as Python, is one string.
+- SQLite `CREATE VIRTUAL TABLE`, `INSERT OR ...`, `STRICT` and `ATTACH` parse.
+- `DELIMITER` lines, sqlcmd commands such as `:setvar`, and psql commands such as
+  `\connect` are skipped. A `DELIMITER //` line makes `//` the statement end.
+- `VALUES (...)` and `TABLE t` are queries. `FOR SYSTEM_TIME`, `TABLESAMPLE`,
+  `IGNORE NULLS`, `MATCH ... AGAINST` and named arguments parse.
+- Many more query, transaction, `CREATE`, `ALTER` and administration forms of
+  each dialect parse. `PROVENANCE.md` beside the grammar lists them, and
+  `docs/languages/sql.md` lists the forms that still do not parse.
+
+These rows change:
+
+- `symbols`: a virtual table is a class with `isVirtual` and `module`
+  metadata and one field for each column. The columns of `CREATE TYPE` are
+  fields. A trigger signature is `CREATE TRIGGER name AFTER INSERT, UPDATE ON
+  dbo.t`. Column signatures keep the full type and default, such as
+  `[varchar](32)` and `DEFAULT ((0))`. Temporary tables keep the `#` in their
+  name. `ALTER VIEW` gives an `interface` symbol. Routine signatures include
+  options such as `WITH SCHEMABINDING`. `DECLARE` gives a variable for a cursor,
+  a `CONSTANT` and an `ALIAS FOR` name.
+- `symbols` parent rows: in T-SQL, statements after the `END` of a procedure
+  belong to the procedure until the next `GO`.
+- `symbols` body spans: a trigger or routine without `BEGIN` has a body, and
+  no longer sets `bodySpanSource` when the grammar gives the body.
+- `type_facts`: a type in brackets or quotes resolves to its plain name
+  (`[int]` to `int`). `declared` keeps the source text. `%TYPE` and
+  `%ROWTYPE` resolve to the name before the `%`.
+- `structural_facts`: trigger `timing` and `event` are in lower case, and T-SQL
+  `FOR` gives `after`. `has_where`, `has_group_by` and `has_order_by` describe
+  one `SELECT`, not the text up to the next `;`. An index fact names the
+  index, not its schema. `DELETE a FROM t a`, `UPDATE a ... FROM t a` and
+  `MERGE t AS a` name `t`. `type_name` keeps the size of a type in brackets and
+  array marks, such as `TEXT[]`.
+- `structural_facts`: `sql.join.v1` adds the `join_type` values `cross_apply`
+  and `outer_apply`. `source_count` counts every kind of join.
+  `sql.transaction.v1` adds the `transaction_kind` values `savepoint` and
+  `release_savepoint`. Virtual tables give table and column facts, and
+  `ALTER VIEW` gives a view fact. A named column constraint sets the same keys as
+  a constraint without a name.
+- `relationships` and `identifiers`: `LIKE` tables, partition parents,
+  `REFRESH`, `BULK INSERT`, `LOAD DATA`, `UPDATE STATISTICS`, `INHERIT`,
+  `ATTACH PARTITION` and `SWITCH TO` reference their table. A table alias is not
+  a table reference. The columns of a `GRANT` are not column references.
+- `identifiers`: `access` is `write` for the target of `:=`, of a T-SQL
+  `SELECT @x = a` and of an `INTO` clause, and for the column list of an
+  `INSERT`. It was `read_write` or `read`. A PL/pgSQL or MySQL variable in
+  `FETCH ... INTO x` and `RETURNING ... INTO x` now has a `variable_ref` row.
+- `symbols`: a MySQL event is a `method` with `isEvent` metadata. A T-SQL index in
+  a column definition gives an `INDEX name` constraint symbol and fact.
+- `structural_facts`: `role_name` has no quotes, and a MySQL account
+  (`'app'@'localhost'`) gives its user name.
+- `complexity_metrics`: PL/pgSQL branches, loops, exception handlers and all
+  kinds of join count, `XOR` counts as `AND` does, and `ELSE IF` does not add
+  nesting.
+- `parse_diagnostics`: SQL also reports a missing token that has no node in the
+  syntax tree.
+
+SQLite schema 9 and extraction contract 4 are unchanged. Rescan existing
 artifacts with `--force`.
 
 ## 3.16.0

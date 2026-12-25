@@ -1,0 +1,5837 @@
+================================================================================
+Dialect scripts 001: CREATE PROCEDURE p1()
+================================================================================
+
+DELIMITER $$
+CREATE PROCEDURE p1()
+BEGIN
+  DECLARE v INT;
+  DELETE FROM t0;
+  PREPARE stmt FROM @s;
+  EXECUTE stmt;
+  DELETE FROM t1;
+END$$
+CREATE PROCEDURE p2() BEGIN DELETE FROM t2; END$$
+DELIMITER ;
+CREATE TABLE zz (id INT);
+
+---
+
+(program
+  (client_command)
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (function_body
+        (keyword_begin)
+        (var_declarations
+          (keyword_declare)
+          (var_declaration
+            (identifier)
+            (int
+              (keyword_int))))
+        (statement
+          (delete
+            (keyword_delete))
+          (from
+            (keyword_from)
+            (object_reference
+              (identifier))))
+        (statement
+          (raw_statement))
+        (statement
+          (execute_statement
+            (keyword_execute)
+            (object_reference
+              (identifier))))
+        (statement
+          (delete
+            (keyword_delete))
+          (from
+            (keyword_from)
+            (object_reference
+              (identifier))))
+        (keyword_end))))
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (function_body
+        (keyword_begin)
+        (statement
+          (delete
+            (keyword_delete))
+          (from
+            (keyword_from)
+            (object_reference
+              (identifier))))
+        (keyword_end))))
+  (client_command)
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 002: SELECT "a\"b; c" FROM t2;
+================================================================================
+
+SELECT "a\"b; c" FROM t2;
+INSERT INTO t2 (a) VALUES ("say \"hi\" it's");
+CREATE TABLE zz (id INT);
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (list
+        (column
+          (identifier)))
+      (keyword_values)
+      (list
+        (literal))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 003: CREATE FUNCTION f2(a INT) RETURNS VARCHAR(20) CHARSET utf8mb4 DE
+================================================================================
+
+CREATE FUNCTION f2(a INT) RETURNS VARCHAR(20) CHARSET utf8mb4 DETERMINISTIC RETURN 'x';
+CREATE PROCEDURE p1() BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END; DELETE FROM t2; END;
+SELECT * FROM t1 WHERE name NOT REGEXP '^x' AND b = 2;
+SELECT a FROM t1 WHERE a = 1 LOCK IN SHARE MODE;
+SELECT CAST(c AS CHAR(10) CHARACTER SET utf8) FROM t1 WHERE x = 1;
+SELECT * FROM t1 LEFT JOIN (t2, t3) ON t1.a = t2.a AND t2.b = t3.b;
+
+---
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (varchar
+        (keyword_varchar)
+        (literal))
+      (keyword_charset)
+      (identifier)
+      (function_option
+        (keyword_deterministic))
+      (function_body
+        (keyword_return)
+        (literal))))
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (function_body
+        (keyword_begin)
+        (declare_handler_statement
+          (keyword_declare)
+          (keyword_exit)
+          (keyword_handler)
+          (keyword_for)
+          (handler_condition
+            (identifier))
+          (begin_end_block
+            (keyword_begin)
+            (statement
+              (tsql_transaction_action
+                (keyword_rollback)))
+            (statement
+              (raw_statement))
+            (keyword_end)))
+        (statement
+          (delete
+            (keyword_delete))
+          (from
+            (keyword_from)
+            (object_reference
+              (identifier))))
+        (keyword_end))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (binary_expression
+            (field
+              (identifier))
+            (not_like
+              (keyword_not)
+              (keyword_regexp))
+            (literal))
+          (keyword_and)
+          (binary_expression
+            (field
+              (identifier))
+            (literal))))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))
+      (for_clause
+        (keyword_lock)
+        (keyword_in)
+        (keyword_share)
+        (keyword_mode))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (cast
+            (keyword_cast)
+            (field
+              (identifier))
+            (keyword_as)
+            (char
+              (keyword_char)
+              (literal))
+            (keyword_character)
+            (keyword_set)
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (join
+        (keyword_left)
+        (keyword_join)
+        (relation
+          (relation
+            (object_reference
+              (identifier)))
+          (relation
+            (object_reference
+              (identifier))))
+        (keyword_on)
+        (binary_expression
+          (binary_expression
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (field
+              (object_reference
+                (identifier))
+              (identifier)))
+          (keyword_and)
+          (binary_expression
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (field
+              (object_reference
+                (identifier))
+              (identifier))))))))
+
+================================================================================
+Dialect scripts 004: CREATE TABLE `users` (
+================================================================================
+
+CREATE TABLE `users` (
+  `id` int(11) NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `name` varchar(50) DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+CREATE TABLE zz (id INT);
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)
+            (literal))
+          (keyword_not)
+          (keyword_null))
+        (column_definition
+          (identifier)
+          (keyword_datetime)
+          (keyword_not)
+          (keyword_null)
+          (keyword_default)
+          (keyword_current_timestamp))
+        (column_definition
+          (identifier)
+          (timestamp
+            (keyword_timestamp))
+          (keyword_not)
+          (keyword_null)
+          (keyword_default)
+          (keyword_current_timestamp)
+          (keyword_on)
+          (keyword_update)
+          (keyword_current_timestamp))
+        (column_definition
+          (identifier)
+          (varchar
+            (keyword_varchar)
+            (literal))
+          (keyword_default)
+          (literal
+            (keyword_null))))
+      (table_option
+        (keyword_engine)
+        (identifier))
+      (table_option
+        (keyword_default))
+      (table_option
+        (identifier)
+        (identifier))
+      (table_option
+        (keyword_collate)
+        (identifier))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 005: # it's a comment
+================================================================================
+
+# it's a comment
+SELECT 1 FROM t1;
+CREATE TABLE zz (id INT);
+
+---
+
+(program
+  (marginalia)
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 006: ALTER TABLE z1 CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_
+================================================================================
+
+ALTER TABLE z1 CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+ALTER TABLE z1 ADD COLUMN c INT, ALGORITHM=INPLACE, LOCK=NONE;
+ALTER TABLE z1 DEFAULT CHARACTER SET utf8mb4;
+ALTER TABLE z1 DISCARD TABLESPACE;
+
+---
+
+(program
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (table_action
+        (keyword_convert)
+        (keyword_to)
+        (keyword_character)
+        (keyword_set)
+        (identifier)
+        (keyword_collate)
+        (identifier))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (add_column
+        (keyword_add)
+        (keyword_column)
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))))
+      (table_action
+        (identifier)
+        (identifier))
+      (table_action
+        (identifier)
+        (identifier))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (table_action
+        (keyword_default)
+        (keyword_character)
+        (keyword_set)
+        (identifier))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (table_action
+        (keyword_tablespace)))))
+
+================================================================================
+Dialect scripts 007: CREATE TRIGGER tr2 AFTER UPDATE ON t6 FOR EACH ROW
+================================================================================
+
+DELIMITER $$
+CREATE TRIGGER tr2 AFTER UPDATE ON t6 FOR EACH ROW
+IF NEW.a <> OLD.a THEN
+  INSERT INTO log1(a) VALUES (NEW.a);
+  UPDATE log2 SET b = 1;
+END IF$$
+CREATE PROCEDURE p1(v INT)
+IF v = 1 THEN
+  SELECT 1 FROM t1;
+ELSE
+  DELETE FROM t2;
+END IF$$
+DELIMITER ;
+
+---
+
+(program
+  (client_command)
+  (statement
+    (create_trigger
+      (keyword_create)
+      (keyword_trigger)
+      (object_reference
+        (identifier))
+      (keyword_after)
+      (keyword_update)
+      (keyword_on)
+      (object_reference
+        (identifier))
+      (keyword_for)
+      (keyword_each)
+      (keyword_row)
+      (function_body
+        (if_statement
+          (keyword_if)
+          (binary_expression
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (field
+              (object_reference
+                (identifier))
+              (identifier)))
+          (keyword_then)
+          (statement
+            (insert
+              (keyword_insert)
+              (keyword_into)
+              (object_reference
+                (identifier))
+              (list
+                (column
+                  (identifier)))
+              (keyword_values)
+              (list
+                (field
+                  (object_reference
+                    (identifier))
+                  (identifier)))))
+          (statement
+            (update
+              (keyword_update)
+              (relation
+                (object_reference
+                  (identifier)))
+              (keyword_set)
+              (assignment
+                (field
+                  (identifier))
+                (literal))))
+          (keyword_end)
+          (keyword_if)))))
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (function_body
+        (if_statement
+          (keyword_if)
+          (binary_expression
+            (field
+              (identifier))
+            (literal))
+          (keyword_then)
+          (statement
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (literal))))
+            (from
+              (keyword_from)
+              (relation
+                (object_reference
+                  (identifier)))))
+          (else_clause
+            (keyword_else)
+            (statement
+              (delete
+                (keyword_delete))
+              (from
+                (keyword_from)
+                (object_reference
+                  (identifier)))))
+          (keyword_end)
+          (keyword_if)))))
+  (client_command))
+
+================================================================================
+Dialect scripts 008: CREATE EVENT ev2 ON SCHEDULE EVERY 1 HOUR DO
+================================================================================
+
+DELIMITER $$
+CREATE EVENT ev2 ON SCHEDULE EVERY 1 HOUR DO
+BEGIN
+  DELETE FROM t12;
+  UPDATE t13 SET a = 1;
+END$$
+DELIMITER ;
+
+---
+
+(program
+  (client_command)
+  (statement
+    (create_event
+      (keyword_create)
+      (keyword_event)
+      (object_reference
+        (identifier))
+      (keyword_do)
+      (function_body
+        (keyword_begin)
+        (statement
+          (delete
+            (keyword_delete))
+          (from
+            (keyword_from)
+            (object_reference
+              (identifier))))
+        (statement
+          (update
+            (keyword_update)
+            (relation
+              (object_reference
+                (identifier)))
+            (keyword_set)
+            (assignment
+              (field
+                (identifier))
+              (literal))))
+        (keyword_end))))
+  (client_command))
+
+================================================================================
+Dialect scripts 009: CREATE TABLE a4 SELECT id FROM b4;
+================================================================================
+
+CREATE TABLE a4 SELECT id FROM b4;
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (create_query
+        (select
+          (keyword_select)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (from
+          (keyword_from)
+          (relation
+            (object_reference
+              (identifier))))))))
+
+================================================================================
+Dialect scripts 010: UPDATE IGNORE t11 SET a = 1;
+================================================================================
+
+UPDATE IGNORE t11 SET a = 1;
+UPDATE LOW_PRIORITY IGNORE r28 SET a = 1 WHERE id = 1;
+DELETE LOW_PRIORITY QUICK FROM t10 WHERE a = 1;
+
+---
+
+(program
+  (statement
+    (update
+      (keyword_update)
+      (keyword_ignore)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (literal))))
+  (statement
+    (update
+      (keyword_update)
+      (keyword_low_priority)
+      (keyword_ignore)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (literal))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (statement
+    (delete
+      (keyword_delete)
+      (keyword_low_priority))
+    (from
+      (keyword_from)
+      (object_reference
+        (identifier))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal))))))
+
+================================================================================
+Dialect scripts 011: SELECT id, CASE WHEN @p = a THEN @r := @r + 1 WHEN @p := a THEN
+================================================================================
+
+SELECT id, CASE WHEN @p = a THEN @r := @r + 1 WHEN @p := a THEN @r := 1 END AS rk FROM t1, (SELECT @p := NULL, @r := 0) v ORDER BY a;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))
+        (term
+          (case
+            (keyword_case)
+            (keyword_when)
+            (binary_expression
+              (field
+                (identifier))
+              (field
+                (identifier)))
+            (keyword_then)
+            (binary_expression
+              (identifier)
+              (tsql_compound_assignment_operator)
+              (binary_expression
+                (field
+                  (identifier))
+                (literal)))
+            (keyword_when)
+            (binary_expression
+              (identifier)
+              (tsql_compound_assignment_operator)
+              (field
+                (identifier)))
+            (keyword_then)
+            (binary_expression
+              (identifier)
+              (tsql_compound_assignment_operator)
+              (literal))
+            (keyword_end))
+          (keyword_as)
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (relation
+        (subquery
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (identifier)
+                (tsql_compound_assignment_operator)
+                (literal
+                  (keyword_null)))
+              (term
+                (identifier)
+                (tsql_compound_assignment_operator)
+                (literal)))))
+        (identifier))
+      (order_by
+        (keyword_order)
+        (keyword_by)
+        (order_target
+          (field
+            (identifier)))))))
+
+================================================================================
+Dialect scripts 012: CREATE TABLE t (id integer NOT NULL, name character varying(50)
+================================================================================
+
+CREATE TABLE t (id integer NOT NULL, name character varying(50) COLLATE pg_catalog."default" NOT NULL);
+ALTER TABLE t ALTER COLUMN a TYPE text COLLATE pg_catalog."default" USING a::text;
+CREATE INDEX i ON t USING btree (name COLLATE pg_catalog."default" ASC NULLS LAST);
+SELECT b COLLATE pg_catalog."C" < 'x' FROM t;
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_not)
+          (keyword_null))
+        (column_definition
+          (identifier)
+          (varchar
+            (keyword_varchar
+              (keyword_varying))
+            (literal))
+          (keyword_collate)
+          (identifier)
+          (identifier)
+          (keyword_not)
+          (keyword_null)))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (alter_column
+        (keyword_alter)
+        (keyword_column)
+        (identifier)
+        (keyword_type)
+        (keyword_text)
+        (keyword_collate)
+        (identifier)
+        (identifier)
+        (keyword_using)
+        (cast
+          (field
+            (identifier))
+          (keyword_text)))))
+  (statement
+    (create_index
+      (keyword_create)
+      (keyword_index)
+      (identifier)
+      (keyword_on)
+      (object_reference
+        (identifier))
+      (keyword_using)
+      (keyword_btree)
+      (index_fields
+        (field
+          (identifier)
+          (keyword_collate)
+          (identifier)
+          (identifier)
+          (direction
+            (keyword_asc))
+          (keyword_nulls)
+          (keyword_last)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (binary_expression
+            (collate_expression
+              (field
+                (identifier))
+              (keyword_collate)
+              (identifier)
+              (identifier))
+            (literal)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 013: UPDATE t SET tags[1] = 'x', b = 2 WHERE id = 1;
+================================================================================
+
+UPDATE t SET tags[1] = 'x', b = 2 WHERE id = 1;
+UPDATE t SET data['a']['b'] = '1';
+UPDATE t SET arr[1:2] = '{1,2}';
+INSERT INTO t (arr[1]) VALUES (1);
+INSERT INTO t (addr.city) VALUES ('x');
+CREATE FUNCTION f() RETURNS void AS $$
+DECLARE a int[];
+BEGIN
+  a[1:2] := '{1,2}';
+END;
+$$ LANGUAGE plpgsql;
+
+---
+
+(program
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (literal)
+        (literal))
+      (assignment
+        (field
+          (identifier))
+        (literal))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (literal)
+        (literal)
+        (literal))))
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (literal)
+        (literal)
+        (literal))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (list
+        (column
+          (identifier)
+          (literal)))
+      (keyword_values)
+      (list
+        (literal))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (list
+        (column
+          (identifier)
+          (identifier)))
+      (keyword_values)
+      (list
+        (literal))))
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (keyword_returns)
+      (object_reference
+        (identifier))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_declare)
+        (function_declaration
+          (identifier)
+          (int
+            (keyword_int))
+          (array_size_definition))
+        (keyword_begin)
+        (assignment
+          (field
+            (identifier))
+          (literal)
+          (literal)
+          (literal))
+        (keyword_end)
+        (dollar_quote))
+      (function_language
+        (keyword_language)
+        (identifier)))))
+
+================================================================================
+Dialect scripts 014: SELECT a INTO TEMP tmp FROM t WHERE a = 1;
+================================================================================
+
+SELECT a INTO TEMP tmp FROM t WHERE a = 1;
+SELECT * INTO TEMPORARY tmp FROM t;
+SELECT * INTO TABLE tmp FROM t;
+SELECT * INTO TEMP TABLE tmp FROM t;
+SELECT * INTO UNLOGGED tmp FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (keyword_into)
+    (keyword_temp)
+    (select_expression
+      (term
+        (field
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (keyword_into)
+    (keyword_temporary)
+    (select_expression
+      (term
+        (field
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (keyword_into)
+    (keyword_table)
+    (select_expression
+      (term
+        (field
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (keyword_into)
+    (keyword_temp)
+    (keyword_table)
+    (select_expression
+      (term
+        (field
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (keyword_into)
+    (keyword_unlogged)
+    (select_expression
+      (term
+        (field
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 015: CREATE FUNCTION f(int) RETURNS int AS 'MODULE_PATHNAME', 'f_impl
+================================================================================
+
+CREATE FUNCTION f(int) RETURNS int AS 'MODULE_PATHNAME', 'f_impl' LANGUAGE C STRICT IMMUTABLE;
+CREATE TRIGGER tr AFTER UPDATE ON t REFERENCING OLD TABLE AS o NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION f();
+ALTER VIEW v SET (security_invoker = true);
+ALTER MATERIALIZED VIEW mv SET (fillfactor = 70);
+COPY t FROM '/x' (FORMAT 'csv');
+COPY t FROM '/x' (FORMAT csv, ON_ERROR ignore);
+COPY t TO '/x' CSV FORCE QUOTE a;
+
+---
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_body
+        (keyword_as)
+        (literal)
+        (literal))
+      (function_language
+        (keyword_language)
+        (identifier))
+      (function_strictness
+        (keyword_strict))
+      (function_volatility
+        (keyword_immutable))))
+  (statement
+    (create_trigger
+      (keyword_create)
+      (keyword_trigger)
+      (object_reference
+        (identifier))
+      (keyword_after)
+      (keyword_update)
+      (keyword_on)
+      (object_reference
+        (identifier))
+      (keyword_referencing)
+      (keyword_old)
+      (keyword_table)
+      (keyword_as)
+      (identifier)
+      (keyword_new)
+      (keyword_table)
+      (keyword_as)
+      (identifier)
+      (keyword_for)
+      (keyword_each)
+      (keyword_statement)
+      (keyword_execute)
+      (keyword_function)
+      (object_reference
+        (identifier))))
+  (statement
+    (alter_view
+      (keyword_alter)
+      (keyword_view)
+      (object_reference
+        (identifier))
+      (keyword_set)
+      (identifier)
+      (literal
+        (keyword_true))))
+  (statement
+    (alter_view
+      (keyword_alter)
+      (keyword_materialized)
+      (keyword_view)
+      (object_reference
+        (identifier))
+      (keyword_set)
+      (identifier)
+      (literal)))
+  (statement
+    (keyword_copy)
+    (object_reference
+      (identifier))
+    (keyword_from)
+    (keyword_format)
+    (literal))
+  (statement
+    (keyword_copy)
+    (object_reference
+      (identifier))
+    (keyword_from)
+    (keyword_format)
+    (keyword_csv)
+    (identifier)
+    (identifier))
+  (statement
+    (keyword_copy)
+    (object_reference
+      (identifier))
+    (keyword_to)
+    (keyword_csv)
+    (keyword_force)
+    (keyword_quote)
+    (identifier)))
+
+================================================================================
+Dialect scripts 016: ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u (a)
+================================================================================
+
+ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u (a) ON DELETE CASCADE NOT VALID;
+ALTER TABLE t ADD CONSTRAINT ck CHECK (a > 1) NOT VALID;
+ALTER TABLE t ADD CONSTRAINT fk2 FOREIGN KEY (a) REFERENCES u (a) MATCH SIMPLE ON UPDATE NO ACTION ON DELETE NO ACTION;
+CREATE TABLE c (a int REFERENCES u (a) MATCH FULL ON DELETE CASCADE);
+
+---
+
+(program
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (add_constraint
+        (keyword_add)
+        (keyword_constraint)
+        (identifier)
+        (constraint
+          (keyword_foreign)
+          (keyword_key)
+          (ordered_columns
+            (column
+              (identifier)))
+          (keyword_references)
+          (object_reference
+            (identifier))
+          (identifier)
+          (keyword_on)
+          (keyword_delete)
+          (keyword_cascade)
+          (keyword_not)
+          (keyword_valid)))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (add_constraint
+        (keyword_add)
+        (keyword_constraint)
+        (identifier)
+        (constraint
+          (keyword_check)
+          (binary_expression
+            (field
+              (identifier))
+            (literal))
+          (keyword_not)
+          (keyword_valid)))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (add_constraint
+        (keyword_add)
+        (keyword_constraint)
+        (identifier)
+        (constraint
+          (keyword_foreign)
+          (keyword_key)
+          (ordered_columns
+            (column
+              (identifier)))
+          (keyword_references)
+          (object_reference
+            (identifier))
+          (identifier)
+          (keyword_match)
+          (keyword_on)
+          (keyword_update)
+          (keyword_no)
+          (keyword_action)
+          (keyword_on)
+          (keyword_delete)
+          (keyword_no)
+          (keyword_action)))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_references)
+          (object_reference
+            (identifier))
+          (identifier)
+          (keyword_match)
+          (keyword_full)
+          (keyword_on)
+          (keyword_delete)
+          (keyword_cascade))))))
+
+================================================================================
+Dialect scripts 017: CREATE FUNCTION f(p int) RETURNS int AS $$
+================================================================================
+
+CREATE FUNCTION f(p int) RETURNS int AS $$
+DECLARE
+  x int;
+BEGIN
+  SELECT count(*) FROM t INTO STRICT x;
+  SELECT a FROM t WHERE b = 1 INTO x;
+  RETURN x;
+END;
+$$ LANGUAGE plpgsql;
+
+---
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_declare)
+        (function_declaration
+          (identifier)
+          (int
+            (keyword_int)))
+        (keyword_begin)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (invocation
+                  (object_reference
+                    (identifier))
+                  (term
+                    (all_fields))))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))))
+        (statement
+          (keyword_into)
+          (keyword_strict)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (field
+                  (identifier)))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))
+            (where
+              (keyword_where)
+              (binary_expression
+                (field
+                  (identifier))
+                (literal)))))
+        (statement
+          (keyword_into)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (keyword_return)
+        (field
+          (identifier))
+        (keyword_end)
+        (dollar_quote))
+      (function_language
+        (keyword_language)
+        (identifier)))))
+
+================================================================================
+Dialect scripts 018: (SELECT a FROM t) UNION (SELECT b FROM u) ORDER BY a;
+================================================================================
+
+(SELECT a FROM t) UNION (SELECT b FROM u) ORDER BY a;
+SELECT a FROM t UNION ALL (SELECT b FROM u) LIMIT 2;
+CREATE VIEW v AS SELECT * FROM a UNION TABLE b;
+TABLE a UNION ALL TABLE b;
+CREATE VIEW v2 AS (VALUES (1), (2));
+INSERT INTO t (a) (VALUES (1));
+SELECT * FROM t WHERE a = (VALUES (1));
+SELECT * FROM t WHERE a = ANY (VALUES (1), (2));
+
+---
+
+(program
+  (statement
+    (set_operation
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (field
+              (identifier)))))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier))))
+      (keyword_union)
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (field
+              (identifier)))))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier))))
+      (order_by
+        (keyword_order)
+        (keyword_by)
+        (order_target
+          (field
+            (identifier))))))
+  (statement
+    (set_operation
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (field
+              (identifier)))))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier))))
+      (keyword_union)
+      (keyword_all)
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (field
+              (identifier)))))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier))))
+      (limit
+        (keyword_limit)
+        (literal))))
+  (statement
+    (create_view
+      (keyword_create)
+      (keyword_view)
+      (object_reference
+        (identifier))
+      (keyword_as)
+      (create_query
+        (set_operation
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (all_fields))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier))))
+          (keyword_union)
+          (keyword_table)
+          (object_reference
+            (identifier))))))
+  (statement
+    (set_operation
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (keyword_union)
+      (keyword_all)
+      (keyword_table)
+      (object_reference
+        (identifier))))
+  (statement
+    (create_view
+      (keyword_create)
+      (keyword_view)
+      (object_reference
+        (identifier))
+      (keyword_as)
+      (create_query
+        (values
+          (keyword_values)
+          (list
+            (literal))
+          (list
+            (literal))))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (list
+        (column
+          (identifier)))
+      (values
+        (keyword_values)
+        (list
+          (literal)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (subquery
+            (values
+              (keyword_values)
+              (list
+                (literal))))))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (unary_expression
+            (keyword_any)
+            (subquery
+              (values
+                (keyword_values)
+                (list
+                  (literal))
+                (list
+                  (literal))))))))))
+
+================================================================================
+Dialect scripts 019: SELECT * FROM t LEFT JOIN LATERAL jsonb_to_recordset(t.j) AS x(a
+================================================================================
+
+SELECT * FROM t LEFT JOIN LATERAL jsonb_to_recordset(t.j) AS x(a int, b text) ON true;
+SELECT * FROM t JOIN LATERAL unnest(t.a) AS x(b) ON true;
+SELECT * FROM t CROSS JOIN LATERAL unnest(t.a) WITH ORDINALITY AS x(a, ord) WHERE ord = 1;
+SELECT * FROM t CROSS JOIN LATERAL jsonb_to_recordset(t.j) AS x(a int, b text);
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (lateral_join
+        (keyword_left)
+        (keyword_join)
+        (keyword_lateral)
+        (invocation
+          (object_reference
+            (identifier))
+          (term
+            (field
+              (object_reference
+                (identifier))
+              (identifier))))
+        (keyword_as)
+        (identifier)
+        (typed_column_list
+          (identifier)
+          (int
+            (keyword_int))
+          (identifier)
+          (keyword_text))
+        (keyword_on)
+        (literal
+          (keyword_true)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (lateral_join
+        (keyword_join)
+        (keyword_lateral)
+        (invocation
+          (object_reference
+            (identifier))
+          (term
+            (field
+              (object_reference
+                (identifier))
+              (identifier))))
+        (keyword_as)
+        (identifier)
+        (list
+          (column
+            (identifier)))
+        (keyword_on)
+        (literal
+          (keyword_true)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (lateral_cross_join
+        (keyword_cross)
+        (keyword_join)
+        (keyword_lateral)
+        (invocation
+          (object_reference
+            (identifier))
+          (term
+            (field
+              (object_reference
+                (identifier))
+              (identifier))))
+        (keyword_with)
+        (keyword_ordinality)
+        (keyword_as)
+        (identifier)
+        (list
+          (column
+            (identifier))
+          (column
+            (identifier))))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (lateral_cross_join
+        (keyword_cross)
+        (keyword_join)
+        (keyword_lateral)
+        (invocation
+          (object_reference
+            (identifier))
+          (term
+            (field
+              (object_reference
+                (identifier))
+              (identifier))))
+        (keyword_as)
+        (identifier)
+        (typed_column_list
+          (identifier)
+          (int
+            (keyword_int))
+          (identifier)
+          (keyword_text))))))
+
+================================================================================
+Dialect scripts 020: CREATE FUNCTION f(p int) RETURNS SETOF int AS $$
+================================================================================
+
+CREATE FUNCTION f(p int) RETURNS SETOF int AS $$
+DECLARE r record;
+BEGIN
+  RETURN QUERY INSERT INTO orders VALUES (1) RETURNING id;
+  RETURN QUERY UPDATE orders SET a = 1 RETURNING id;
+  RETURN QUERY VALUES (1), (2);
+  FOR r IN UPDATE orders SET a = 1 RETURNING id LOOP PERFORM g(r.id); END LOOP;
+  FOR r IN DELETE FROM orders RETURNING * LOOP NULL; END LOOP;
+  IF count(*) > 0 FROM orders WHERE id = 1 THEN RETURN; END IF;
+  RETURN QUERY TABLE orders;
+END;
+$$ LANGUAGE plpgsql;
+
+---
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_returns)
+      (keyword_setof)
+      (int
+        (keyword_int))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_declare)
+        (function_declaration
+          (identifier)
+          (object_reference
+            (identifier)))
+        (keyword_begin)
+        (keyword_return)
+        (keyword_query)
+        (statement
+          (insert
+            (keyword_insert)
+            (keyword_into)
+            (object_reference
+              (identifier))
+            (keyword_values)
+            (list
+              (literal)))
+          (returning
+            (keyword_returning)
+            (select_expression
+              (term
+                (field
+                  (identifier))))))
+        (keyword_return)
+        (keyword_query)
+        (statement
+          (update
+            (keyword_update)
+            (relation
+              (object_reference
+                (identifier)))
+            (keyword_set)
+            (assignment
+              (field
+                (identifier))
+              (literal)))
+          (returning
+            (keyword_returning)
+            (select_expression
+              (term
+                (field
+                  (identifier))))))
+        (keyword_return)
+        (keyword_query)
+        (values
+          (keyword_values)
+          (list
+            (literal))
+          (list
+            (literal)))
+        (for_statement
+          (keyword_for)
+          (identifier)
+          (keyword_in)
+          (subquery
+            (update
+              (keyword_update)
+              (relation
+                (object_reference
+                  (identifier)))
+              (keyword_set)
+              (assignment
+                (field
+                  (identifier))
+                (literal)))
+            (returning
+              (keyword_returning)
+              (select_expression
+                (term
+                  (field
+                    (identifier))))))
+          (keyword_loop)
+          (perform_statement
+            (keyword_perform)
+            (select_expression
+              (term
+                (invocation
+                  (object_reference
+                    (identifier))
+                  (term
+                    (field
+                      (object_reference
+                        (identifier))
+                      (identifier)))))))
+          (keyword_end)
+          (keyword_loop))
+        (for_statement
+          (keyword_for)
+          (identifier)
+          (keyword_in)
+          (subquery
+            (delete
+              (keyword_delete))
+            (from
+              (keyword_from)
+              (object_reference
+                (identifier)))
+            (returning
+              (keyword_returning)
+              (select_expression
+                (term
+                  (all_fields)))))
+          (keyword_loop)
+          (keyword_null)
+          (keyword_end)
+          (keyword_loop))
+        (if_statement
+          (keyword_if)
+          (binary_expression
+            (invocation
+              (object_reference
+                (identifier))
+              (term
+                (all_fields)))
+            (literal))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))
+            (where
+              (keyword_where)
+              (binary_expression
+                (field
+                  (identifier))
+                (literal))))
+          (keyword_then)
+          (keyword_return)
+          (keyword_end)
+          (keyword_if))
+        (keyword_return)
+        (keyword_query)
+        (keyword_table)
+        (object_reference
+          (identifier))
+        (keyword_end)
+        (dollar_quote))
+      (function_language
+        (keyword_language)
+        (identifier)))))
+
+================================================================================
+Dialect scripts 021: CREATE TABLE t2 PARTITION OF t (PRIMARY KEY (id)) FOR VALUES IN
+================================================================================
+
+CREATE TABLE t2 PARTITION OF t (PRIMARY KEY (id)) FOR VALUES IN (1);
+CREATE TABLE a (PRIMARY KEY (id), id int);
+CREATE TABLE a (FOREIGN KEY (id) REFERENCES b (id), id int);
+CREATE TABLE a (CONSTRAINT x PRIMARY KEY (id), id int);
+CREATE TABLE t3 PARTITION OF t (CONSTRAINT x CHECK (a > 1)) FOR VALUES IN (1);
+ALTER TABLE ONLY t INHERIT p;
+ALTER TABLE t NO INHERIT p;
+ALTER TABLE t OF person_t;
+CREATE TABLE p OF person_t (name WITH OPTIONS DEFAULT 1);
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (keyword_partition)
+      (keyword_of)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (constraints
+          (constraint
+            (keyword_primary)
+            (keyword_key)
+            (ordered_columns
+              (column
+                (identifier))))))
+      (keyword_for)
+      (keyword_values)
+      (keyword_in)
+      (list
+        (literal))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (constraints
+          (constraint
+            (keyword_primary)
+            (keyword_key)
+            (ordered_columns
+              (column
+                (identifier))))
+          (column_definition
+            (identifier)
+            (int
+              (keyword_int)))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (constraints
+          (constraint
+            (keyword_foreign)
+            (keyword_key)
+            (ordered_columns
+              (column
+                (identifier)))
+            (keyword_references)
+            (object_reference
+              (identifier))
+            (identifier))
+          (column_definition
+            (identifier)
+            (int
+              (keyword_int)))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (constraints
+          (constraint
+            (keyword_constraint)
+            (identifier)
+            (keyword_primary)
+            (keyword_key)
+            (ordered_columns
+              (column
+                (identifier))))
+          (column_definition
+            (identifier)
+            (int
+              (keyword_int)))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (keyword_partition)
+      (keyword_of)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (constraints
+          (constraint
+            (keyword_constraint)
+            (identifier)
+            (keyword_check)
+            (binary_expression
+              (field
+                (identifier))
+              (literal)))))
+      (keyword_for)
+      (keyword_values)
+      (keyword_in)
+      (list
+        (literal))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (keyword_only)
+      (object_reference
+        (identifier))
+      (table_action
+        (keyword_inherit)
+        (object_reference
+          (identifier)))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (table_action
+        (keyword_no)
+        (keyword_inherit)
+        (object_reference
+          (identifier)))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (table_action
+        (keyword_of)
+        (object_reference
+          (identifier)))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (keyword_of)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (keyword_with)
+          (keyword_options)
+          (keyword_default)
+          (literal))))))
+
+================================================================================
+Dialect scripts 022: SELECT * FROM :schema.users;
+================================================================================
+
+SELECT * FROM :schema.users;
+CREATE TABLE :"schema".t (id int);
+ALTER TABLE t OWNER TO :owner;
+GRANT ALL ON SCHEMA public TO :user;
+CREATE ROLE :user LOGIN;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier)))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (change_ownership
+        (keyword_owner)
+        (keyword_to)
+        (identifier))))
+  (statement
+    (permission_statement
+      (keyword_grant)
+      (permission)
+      (keyword_on)
+      (keyword_schema)
+      (object_reference
+        (identifier))
+      (keyword_to)
+      (identifier)))
+  (statement
+    (create_role
+      (keyword_create)
+      (keyword_role)
+      (identifier)
+      (identifier))))
+
+================================================================================
+Dialect scripts 023: SELECT parts[idx] AS p FROM t;
+================================================================================
+
+SELECT parts[idx] AS p FROM t;
+SELECT a[f(x)], b FROM t;
+SELECT s.items[s.i] FROM s;
+SELECT substring(name FROM 1 FOR 3) FROM t;
+SELECT substring(f(name) FROM 1 FOR n) FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (subscript
+            (field
+              (identifier))
+            (field
+              (identifier)))
+          (keyword_as)
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (subscript
+            (field
+              (identifier))
+            (invocation
+              (object_reference
+                (identifier))
+              (term
+                (field
+                  (identifier))))))
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (subscript
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (field
+              (object_reference
+                (identifier))
+              (identifier))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier))
+            (keyword_from)
+            (term
+              (literal))
+            (keyword_for)
+            (literal)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (invocation
+              (object_reference
+                (identifier))
+              (term
+                (field
+                  (identifier))))
+            (keyword_from)
+            (term
+              (literal))
+            (keyword_for)
+            (field
+              (identifier))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 024: SELECT d.id FROM docs d LEFT JOIN search_docs indexed ON indexed
+================================================================================
+
+SELECT d.id FROM docs d LEFT JOIN search_docs indexed ON indexed.doc_id = d.id WHERE indexed.doc_id IS NULL;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))
+        (identifier))
+      (join
+        (keyword_left)
+        (keyword_join)
+        (relation
+          (object_reference
+            (identifier))
+          (identifier))
+        (keyword_on)
+        (binary_expression
+          (field
+            (object_reference
+              (identifier))
+            (identifier))
+          (field
+            (object_reference
+              (identifier))
+            (identifier))))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (object_reference
+              (identifier))
+            (identifier))
+          (keyword_is)
+          (literal
+            (keyword_null)))))))
+
+================================================================================
+Dialect scripts 025: SELECT a FROM t WHERE id = 1 LOCK IN SHARE MODE;
+================================================================================
+
+SELECT a FROM t WHERE id = 1 LOCK IN SHARE MODE;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))
+      (for_clause
+        (keyword_lock)
+        (keyword_in)
+        (keyword_share)
+        (keyword_mode)))))
+
+================================================================================
+Dialect scripts 026: CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW BEGIN IF NEW.a
+================================================================================
+
+CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW BEGIN IF NEW.a < 0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'bad'; END IF; END;
+CREATE PROCEDURE p() BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END; DELETE FROM t; END;
+
+---
+
+(program
+  (statement
+    (create_trigger
+      (keyword_create)
+      (keyword_trigger)
+      (object_reference
+        (identifier))
+      (keyword_before)
+      (keyword_insert)
+      (keyword_on)
+      (object_reference
+        (identifier))
+      (keyword_for)
+      (keyword_each)
+      (keyword_row)
+      (function_body
+        (keyword_begin)
+        (if_statement
+          (keyword_if)
+          (binary_expression
+            (field
+              (object_reference
+                (identifier))
+              (identifier))
+            (literal))
+          (keyword_then)
+          (statement
+            (raw_statement))
+          (keyword_end)
+          (keyword_if))
+        (keyword_end))))
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (function_body
+        (keyword_begin)
+        (declare_handler_statement
+          (keyword_declare)
+          (keyword_exit)
+          (keyword_handler)
+          (keyword_for)
+          (handler_condition
+            (identifier))
+          (begin_end_block
+            (keyword_begin)
+            (statement
+              (tsql_transaction_action
+                (keyword_rollback)))
+            (statement
+              (raw_statement))
+            (keyword_end)))
+        (statement
+          (delete
+            (keyword_delete))
+          (from
+            (keyword_from)
+            (object_reference
+              (identifier))))
+        (keyword_end)))))
+
+================================================================================
+Dialect scripts 027: ALTER TABLE public.t RENAME CONSTRAINT fk_old TO fk_new;
+================================================================================
+
+ALTER TABLE public.t RENAME CONSTRAINT fk_old TO fk_new;
+ALTER TABLE t RENAME INDEX a TO b;
+ALTER TABLE t ADD (a INT NOT NULL, b INT);
+
+---
+
+(program
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (table_action
+        (keyword_rename)
+        (keyword_constraint)
+        (identifier)
+        (keyword_to)
+        (identifier))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (table_action
+        (keyword_rename)
+        (keyword_index)
+        (identifier)
+        (keyword_to)
+        (identifier))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (add_column
+        (keyword_add)
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_not)
+          (keyword_null))
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 028: SELECT team, SUM(goals_for) scored, SUM(goals_against) against F
+================================================================================
+
+SELECT team, SUM(goals_for) scored, SUM(goals_against) against FROM matches GROUP BY team;
+SELECT m.team, m.a xor, m.b FROM m;
+SELECT SUM(a) xor FROM t1;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier))))
+          (identifier))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier))))
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (group_by
+        (keyword_group)
+        (keyword_by)
+        (field
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier))
+          (identifier))
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier))))
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 029: CREATE TABLE t (id INT, name VARCHAR(20), date DATE, KEY name (n
+================================================================================
+
+CREATE TABLE t (id INT, name VARCHAR(20), date DATE, KEY name (name), KEY date (date)) ENGINE=InnoDB;
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))
+        (column_definition
+          (identifier)
+          (varchar
+            (keyword_varchar)
+            (literal)))
+        (column_definition
+          (identifier)
+          (keyword_date))
+        (constraints
+          (constraint
+            (keyword_key)
+            (identifier)
+            (ordered_columns
+              (column
+                (identifier))))
+          (constraint
+            (keyword_key)
+            (identifier)
+            (ordered_columns
+              (column
+                (identifier))))))
+      (table_option
+        (keyword_engine)
+        (identifier)))))
+
+================================================================================
+Dialect scripts 030: CREATE TABLE dbo.t (id INT NOT NULL, Exclude BIT NOT NULL, b INT
+================================================================================
+
+CREATE TABLE dbo.t (id INT NOT NULL, Exclude BIT NOT NULL, b INT);
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_not)
+          (keyword_null))
+        (column_definition
+          (identifier)
+          (bit
+            (keyword_bit))
+          (keyword_not)
+          (keyword_null))
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 031: ALTER TABLE dbo.t ADD Name2 INT NULL, Enable BIT NULL;
+================================================================================
+
+ALTER TABLE dbo.t ADD Name2 INT NULL, Enable BIT NULL;
+ALTER TABLE dbo.t ADD Name2 INT NULL, Engine VARCHAR(10) NULL;
+ALTER TABLE dbo.t DROP COLUMN a, Period;
+
+---
+
+(program
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (add_column
+        (keyword_add)
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_null)))
+      (add_column
+        (column_definition
+          (identifier)
+          (bit
+            (keyword_bit))
+          (keyword_null)))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (add_column
+        (keyword_add)
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_null)))
+      (add_column
+        (column_definition
+          (identifier)
+          (varchar
+            (keyword_varchar)
+            (literal))
+          (keyword_null)))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (drop_column
+        (keyword_drop)
+        (keyword_column)
+        (identifier))
+      (drop_column
+        (identifier)))))
+
+================================================================================
+Dialect scripts 032: SELECT ISNULL(leading, 0), SUM(trailing) FROM t;
+================================================================================
+
+SELECT ISNULL(leading, 0), SUM(trailing) FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier)))
+            (term
+              (literal))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier)))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 033: CREATE FUNCTION add_user(name text, email text) RETURNS int AS $
+================================================================================
+
+CREATE FUNCTION add_user(name text, email text) RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql;
+CREATE PROCEDURE p(IN name VARCHAR(20), IN b INT) BEGIN SELECT id FROM t WHERE x = name; END;
+
+---
+
+(program
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (identifier)
+          (keyword_text))
+        (function_argument
+          (identifier)
+          (keyword_text)))
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal)))))
+        (dollar_quote))
+      (function_language
+        (keyword_language)
+        (identifier))))
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (keyword_in)
+          (identifier)
+          (varchar
+            (keyword_varchar)
+            (literal)))
+        (function_argument
+          (keyword_in)
+          (identifier)
+          (int
+            (keyword_int))))
+      (function_body
+        (keyword_begin)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (field
+                  (identifier)))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))
+            (where
+              (keyword_where)
+              (binary_expression
+                (field
+                  (identifier))
+                (field
+                  (identifier))))))
+        (keyword_end)))))
+
+================================================================================
+Dialect scripts 034: ALTER TABLE dbo.Users ADD Role INT NOT NULL CONSTRAINT DF_Role D
+================================================================================
+
+ALTER TABLE dbo.Users ADD Role INT NOT NULL CONSTRAINT DF_Role DEFAULT 0 WITH VALUES;
+ALTER TABLE dbo.Users ADD CONSTRAINT df DEFAULT (0) FOR Role WITH VALUES;
+
+---
+
+(program
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (add_column
+        (keyword_add)
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_not)
+          (keyword_null)
+          (named_column_constraint
+            (keyword_constraint)
+            (identifier)
+            (keyword_default)
+            (literal))
+          (keyword_with)
+          (keyword_values)))))
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (add_constraint
+        (keyword_add)
+        (keyword_constraint)
+        (identifier)
+        (default_constraint
+          (keyword_default)
+          (literal)
+          (keyword_for)
+          (identifier)
+          (keyword_with)
+          (keyword_values))))))
+
+================================================================================
+Dialect scripts 035: CREATE OR REPLACE TABLE t (id INT, b INT);
+================================================================================
+
+CREATE OR REPLACE TABLE t (id INT, b INT);
+CREATE OR REPLACE TABLE t2 AS SELECT a FROM b;
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (keyword_as)
+      (create_query
+        (select
+          (keyword_select)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (from
+          (keyword_from)
+          (relation
+            (object_reference
+              (identifier))))))))
+
+================================================================================
+Dialect scripts 036: BACKUP LOG MyDb TO DISK = 'x'
+================================================================================
+
+BACKUP LOG MyDb TO DISK = 'x'
+UPDATE dbo.Nxt SET z = 1
+SELECT 1 FROM dbo.Later
+
+---
+
+(program
+  (statement
+    (raw_statement))
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (literal))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier))))))
+
+================================================================================
+Dialect scripts 037: CREATE SELECTIVE XML INDEX SX ON dbo.S (xdoc) WITH XMLNAMESPACES
+================================================================================
+
+CREATE SELECTIVE XML INDEX SX ON dbo.S (xdoc) WITH XMLNAMESPACES ('http://x' AS n) FOR (p1 = '/r/a' AS SQL VARCHAR(10))
+GO
+CREATE SPATIAL INDEX SPX ON dbo.S (geo) USING GEOMETRY_GRID WITH (BOUNDING_BOX = (0, 0, 10, 10), GRIDS = (LOW, LOW, MEDIUM, HIGH))
+GO
+CREATE FULLTEXT INDEX ON dbo.S (doc TYPE COLUMN ext LANGUAGE 1033) KEY INDEX PK_S ON ft WITH CHANGE_TRACKING AUTO
+
+---
+
+(program
+  (statement
+    (create_index
+      (keyword_create)
+      (keyword_xml)
+      (keyword_index)
+      (identifier)
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (index_fields
+        (field
+          (identifier)))))
+  (go_statement)
+  (statement
+    (create_index
+      (keyword_create)
+      (keyword_spatial)
+      (keyword_index)
+      (identifier)
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (index_fields
+        (field
+          (identifier)))))
+  (go_statement)
+  (statement
+    (create_index
+      (keyword_create)
+      (keyword_fulltext)
+      (keyword_index)
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (index_fields
+        (field
+          (identifier)
+          (keyword_type)
+          (keyword_column)
+          (identifier)
+          (keyword_language)
+          (literal))))))
+
+================================================================================
+Dialect scripts 038: SELECT a FROM $(Db)_x.dbo.T1
+================================================================================
+
+SELECT a FROM $(Db)_x.dbo.T1
+GO
+CREATE TABLE dbo.Tbl_$(Env) (a int)
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier)
+          (identifier)))))
+  (go_statement)
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 039: CREATE PROCEDURE dbo.P @c CURSOR VARYING OUTPUT
+================================================================================
+
+CREATE PROCEDURE dbo.P @c CURSOR VARYING OUTPUT
+AS
+BEGIN
+  SET @c = CURSOR FORWARD_ONLY STATIC FOR SELECT a FROM dbo.T
+  OPEN @c
+END
+GO
+FETCH NEXT FROM GLOBAL c1 INTO @x
+CLOSE GLOBAL c1
+DEALLOCATE GLOBAL c1
+
+---
+
+(program
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier)
+        (identifier))
+      (tsql_parameter_declarations
+        (tsql_parameter
+          (identifier)
+          (keyword_cursor)
+          (keyword_varying)
+          (keyword_output)))
+      (function_body
+        (keyword_as)
+        (keyword_begin)
+        (statement
+          (set_statement
+            (keyword_set)
+            (object_reference
+              (identifier))
+            (keyword_cursor)
+            (cursor_option)
+            (cursor_option)
+            (keyword_for)
+            (cursor_query
+              (select
+                (keyword_select)
+                (select_expression
+                  (term
+                    (field
+                      (identifier)))))
+              (from
+                (keyword_from)
+                (relation
+                  (object_reference
+                    (identifier)
+                    (identifier)))))))
+        (statement
+          (open_cursor_statement
+            (keyword_open)
+            (identifier)))
+        (keyword_end))))
+  (go_statement)
+  (statement
+    (fetch_cursor_statement
+      (keyword_fetch)
+      (keyword_next)
+      (keyword_from)
+      (keyword_global)
+      (identifier)
+      (keyword_into)
+      (identifier)))
+  (statement
+    (close_cursor_statement
+      (keyword_close)
+      (keyword_global)
+      (identifier)))
+  (statement
+    (deallocate_cursor_statement
+      (keyword_deallocate)
+      (keyword_global)
+      (identifier))))
+
+================================================================================
+Dialect scripts 040: CREATE PROCEDURE dbo.P AS
+================================================================================
+
+CREATE PROCEDURE dbo.P AS
+BEGIN
+  BACKUP DATABASE MyDb TO DISK = @f WITH INIT
+  UPDATE dbo.Nxt SET z = 1
+  EXEC dbo.LogErr
+END
+GO
+
+---
+
+(program
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier)
+        (identifier))
+      (function_body
+        (keyword_as)
+        (keyword_begin)
+        (statement
+          (raw_statement))
+        (statement
+          (update
+            (keyword_update)
+            (relation
+              (object_reference
+                (identifier)
+                (identifier)))
+            (keyword_set)
+            (assignment
+              (field
+                (identifier))
+              (literal))))
+        (statement
+          (execute_statement
+            (keyword_exec)
+            (object_reference
+              (identifier)
+              (identifier))))
+        (keyword_end))))
+  (go_statement))
+
+================================================================================
+Dialect scripts 041: UPDATE dbo.S SET a += 1 WHERE b = 2
+================================================================================
+
+UPDATE dbo.S SET a += 1 WHERE b = 2
+GO
+UPDATE dbo.S SET a += 1
+CREATE TABLE dbo.C (z int)
+GO
+MERGE dbo.S AS t USING dbo.T AS s ON t.a = s.a WHEN MATCHED THEN UPDATE SET t.b += s.b;
+
+---
+
+(program
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (tsql_compound_assignment_operator)
+        (literal))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))))
+  (go_statement)
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (tsql_compound_assignment_operator)
+        (literal))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))))))
+  (go_statement)
+  (statement
+    (keyword_merge)
+    (object_reference
+      (identifier)
+      (identifier))
+    (keyword_as)
+    (identifier)
+    (keyword_using)
+    (object_reference
+      (identifier)
+      (identifier))
+    (keyword_as)
+    (identifier)
+    (keyword_on)
+    (binary_expression
+      (field
+        (object_reference
+          (identifier))
+        (identifier))
+      (field
+        (object_reference
+          (identifier))
+        (identifier)))
+    (when_clause
+      (keyword_when)
+      (keyword_matched)
+      (keyword_then)
+      (keyword_update)
+      (keyword_set)
+      (assignment
+        (field
+          (object_reference
+            (identifier))
+          (identifier))
+        (tsql_compound_assignment_operator)
+        (field
+          (object_reference
+            (identifier))
+          (identifier))))))
+
+================================================================================
+Dialect scripts 042: SELECT STUFF((SELECT ',' + b FROM dbo.S s2 WHERE s2.a = s.a FOR
+================================================================================
+
+SELECT STUFF((SELECT ',' + b FROM dbo.S s2 WHERE s2.a = s.a FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, '') AS l FROM dbo.S s
+GO
+SELECT CAST(a AS xml).value('.', 'int') FROM dbo.S
+GO
+CREATE TRIGGER tr ON DATABASE FOR DDL_TABLE_EVENTS AS
+BEGIN
+  DECLARE @a nvarchar(max) = EVENTDATA().value('(/x)[1]', 'nvarchar(max)')
+END
+GO
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (invocation
+                (subquery
+                  (select
+                    (keyword_select)
+                    (select_expression
+                      (term
+                        (binary_expression
+                          (literal)
+                          (field
+                            (identifier))))))
+                  (from
+                    (keyword_from)
+                    (relation
+                      (object_reference
+                        (identifier)
+                        (identifier))
+                      (identifier))
+                    (where
+                      (keyword_where)
+                      (binary_expression
+                        (field
+                          (object_reference
+                            (identifier))
+                          (identifier))
+                        (field
+                          (object_reference
+                            (identifier))
+                          (identifier))))
+                    (for_clause
+                      (keyword_for)
+                      (keyword_xml)
+                      (tsql_option_name)
+                      (literal)
+                      (tsql_option_name))))
+                (object_reference
+                  (identifier))
+                (term
+                  (literal))
+                (term
+                  (literal))))
+            (term
+              (literal))
+            (term
+              (literal))
+            (term
+              (literal)))
+          (keyword_as)
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier))
+        (identifier))))
+  (go_statement)
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (cast
+              (keyword_cast)
+              (field
+                (identifier))
+              (keyword_as)
+              (keyword_xml))
+            (object_reference
+              (identifier))
+            (term
+              (literal))
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier)))))
+  (go_statement)
+  (statement
+    (create_trigger
+      (keyword_create)
+      (keyword_trigger)
+      (object_reference
+        (identifier))
+      (keyword_on)
+      (keyword_database)
+      (keyword_for)
+      (identifier)
+      (function_body
+        (keyword_as)
+        (keyword_begin)
+        (var_declarations
+          (keyword_declare)
+          (var_declaration
+            (identifier)
+            (nvarchar
+              (keyword_nvarchar)
+              (keyword_max))
+            (invocation
+              (invocation
+                (object_reference
+                  (identifier)))
+              (object_reference
+                (identifier))
+              (term
+                (literal))
+              (term
+                (literal)))))
+        (keyword_end))))
+  (go_statement))
+
+================================================================================
+Dialect scripts 043: ALTER TABLE dbo.Emp ADD PERIOD FOR SYSTEM_TIME (ValidFrom, Valid
+================================================================================
+
+ALTER TABLE dbo.Emp ADD PERIOD FOR SYSTEM_TIME (ValidFrom, ValidTo)
+
+---
+
+(program
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (table_action
+        (keyword_add)
+        (system_time_period
+          (keyword_period)
+          (keyword_for)
+          (keyword_system_time)
+          (identifier)
+          (identifier))))))
+
+================================================================================
+Dialect scripts 044: ALTER TABLE dbo.S ADD CONSTRAINT DF DEFAULT (getdate()) FOR x WI
+================================================================================
+
+ALTER TABLE dbo.S ADD CONSTRAINT DF DEFAULT (getdate()) FOR x WITH VALUES
+CREATE TABLE dbo.C (z int)
+
+---
+
+(program
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (add_constraint
+        (keyword_add)
+        (keyword_constraint)
+        (identifier)
+        (default_constraint
+          (keyword_default)
+          (invocation
+            (object_reference
+              (identifier)))
+          (keyword_for)
+          (identifier)
+          (keyword_with)
+          (keyword_values)))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 045: ALTER INDEX [IX] ON [dbo].[F] REBUILD PARTITION = ALL WITH (PAD_
+================================================================================
+
+ALTER INDEX [IX] ON [dbo].[F] REBUILD PARTITION = ALL WITH (PAD_INDEX = OFF, ONLINE = OFF)
+GO
+ALTER TABLE dbo.F REBUILD PARTITION = ALL WITH (DATA_COMPRESSION = PAGE)
+GO
+ALTER INDEX IX ON dbo.F REORGANIZE PARTITION = 2
+GO
+TRUNCATE TABLE dbo.F WITH (PARTITIONS (1, 2 TO 4))
+GO
+SELECT $PARTITION.pf(a) AS p FROM dbo.F
+
+---
+
+(program
+  (statement
+    (alter_index
+      (keyword_alter)
+      (keyword_index)
+      (object_reference
+        (identifier))
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_rebuild)
+      (keyword_partition)
+      (keyword_all)
+      (storage_parameters
+        (keyword_with)
+        (identifier)
+        (keyword_off)
+        (identifier)
+        (keyword_off))))
+  (go_statement)
+  (statement
+    (alter_table
+      (keyword_alter)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (table_action
+        (keyword_rebuild)
+        (keyword_partition)
+        (keyword_all)
+        (storage_parameters
+          (keyword_with)
+          (identifier)
+          (object_reference
+            (identifier))))))
+  (go_statement)
+  (statement
+    (alter_index
+      (keyword_alter)
+      (keyword_index)
+      (object_reference
+        (identifier))
+      (keyword_on)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_reorganize)
+      (keyword_partition)
+      (literal)))
+  (go_statement)
+  (statement
+    (keyword_truncate)
+    (keyword_table)
+    (object_reference
+      (identifier)
+      (identifier))
+    (keyword_with)
+    (keyword_partitions)
+    (literal)
+    (literal)
+    (keyword_to)
+    (literal))
+  (go_statement)
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier)
+              (identifier))
+            (term
+              (field
+                (identifier))))
+          (keyword_as)
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)
+          (identifier))))))
+
+================================================================================
+Dialect scripts 046: CREATE TABLE dbo.S (a int, b xml(CONTENT dbo.XC), c int)
+================================================================================
+
+CREATE TABLE dbo.S (a int, b xml(CONTENT dbo.XC), c int)
+GO
+CREATE TABLE [dbo].[T1]([a] [xml](CONTENT [dbo].[XC]) NULL, [b] [int] NULL) ON [PRIMARY]
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))
+        (column_definition
+          (identifier)
+          (xml
+            (keyword_xml)
+            (object_reference
+              (identifier)
+              (identifier))))
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))))))
+  (go_statement)
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (object_reference
+            (identifier))
+          (object_reference
+            (identifier)
+            (identifier))
+          (keyword_null))
+        (column_definition
+          (identifier)
+          (object_reference
+            (identifier))
+          (keyword_null)))
+      (filegroup_clause
+        (keyword_on)
+        (identifier)))))
+
+================================================================================
+Dialect scripts 047: CREATE TABLE dbo.T1 (a int NOT NULL, INDEX CCI CLUSTERED COLUMNS
+================================================================================
+
+CREATE TABLE dbo.T1 (a int NOT NULL, INDEX CCI CLUSTERED COLUMNSTORE)
+GO
+CREATE TABLE dbo.T2 (a int NOT NULL INDEX IX_a NONCLUSTERED, b int)
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_not)
+          (keyword_null))
+        (constraints
+          (constraint
+            (keyword_index)
+            (identifier)
+            (keyword_clustered)
+            (keyword_columnstore))))))
+  (go_statement)
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier)
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_not)
+          (keyword_null)
+          (column_index
+            (keyword_index)
+            (identifier)
+            (keyword_nonclustered)))
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))))))
+
+================================================================================
+Dialect scripts 048: CREATE PROCEDURE p(OUT x INT) SELECT count(*) FROM t INTO x;
+================================================================================
+
+CREATE PROCEDURE p(OUT x INT) SELECT count(*) FROM t INTO x;
+CREATE PROCEDURE p() BEGIN DECLARE x INT; SELECT a FROM t WHERE b = 1 LIMIT 1 INTO x; IF x THEN DELETE FROM u; END IF; END;
+SELECT a, b FROM t INTO @a, @b;
+SELECT a FROM t INTO OUTFILE '/tmp/x' FIELDS TERMINATED BY ',' LINES TERMINATED BY '\n';
+SELECT a INTO OUTFILE '/tmp/x' FROM t;
+
+---
+
+(program
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_arguments
+        (function_argument
+          (keyword_out)
+          (identifier)
+          (int
+            (keyword_int))))
+      (function_body
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (invocation
+                  (object_reference
+                    (identifier))
+                  (term
+                    (all_fields))))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier))))))))
+  (statement
+    (keyword_into)
+    (select_expression
+      (term
+        (field
+          (identifier)))))
+  (statement
+    (create_procedure
+      (keyword_create)
+      (keyword_procedure)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (function_body
+        (keyword_begin)
+        (var_declarations
+          (keyword_declare)
+          (var_declaration
+            (identifier)
+            (int
+              (keyword_int))))
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (field
+                  (identifier)))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))
+            (where
+              (keyword_where)
+              (binary_expression
+                (field
+                  (identifier))
+                (literal)))
+            (limit
+              (keyword_limit)
+              (literal))))
+        (statement
+          (keyword_into)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (if_statement
+          (keyword_if)
+          (field
+            (identifier))
+          (keyword_then)
+          (statement
+            (delete
+              (keyword_delete))
+            (from
+              (keyword_from)
+              (object_reference
+                (identifier))))
+          (keyword_end)
+          (keyword_if))
+        (keyword_end))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (keyword_into)
+    (select_expression
+      (term
+        (field
+          (identifier)))
+      (term
+        (field
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (keyword_into))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (keyword_into)
+    (select_expression
+      (term
+        (literal
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 049: SELECT a FROM t INTO DUMPFILE '/tmp/x';
+================================================================================
+
+SELECT a FROM t INTO DUMPFILE '/tmp/x';
+CREATE FUNCTION f() RETURNS int AS $$ BEGIN IF true THEN SELECT a FROM t INTO x; ELSE SELECT b FROM u INTO y; END IF; RETURN x; END $$ LANGUAGE plpgsql;
+CREATE FUNCTION f() RETURNS int AS $$ BEGIN UPDATE t SET a = 1 RETURNING id INTO x; DELETE FROM t RETURNING id INTO STRICT y; INSERT INTO t VALUES (1) RETURNING id INTO x; EXECUTE 'a' USING b INTO x; WITH q AS (SELECT 1) SELECT * FROM q INTO x; SELECT a UNION SELECT b INTO x; END $$ LANGUAGE plpgsql;
+CREATE FUNCTION f() RETURNS int AS $$ BEGIN SELECT a FROM t ORDER BY a LIMIT 1 INTO x; SELECT a FROM t FOR UPDATE INTO x; SELECT 1 INTO x; SELECT a INTO x; END $$ LANGUAGE plpgsql;
+MERGE INTO t USING s ON a = b WHEN MATCHED THEN DELETE;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (keyword_into))
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (if_statement
+          (keyword_if)
+          (literal
+            (keyword_true))
+          (keyword_then)
+          (statement
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (field
+                    (identifier)))))
+            (from
+              (keyword_from)
+              (relation
+                (object_reference
+                  (identifier)))))
+          (statement
+            (keyword_into)
+            (select_expression
+              (term
+                (field
+                  (identifier)))))
+          (else_clause
+            (keyword_else)
+            (statement
+              (select
+                (keyword_select)
+                (select_expression
+                  (term
+                    (field
+                      (identifier)))))
+              (from
+                (keyword_from)
+                (relation
+                  (object_reference
+                    (identifier)))))
+            (statement
+              (keyword_into)
+              (select_expression
+                (term
+                  (field
+                    (identifier))))))
+          (keyword_end)
+          (keyword_if))
+        (keyword_return)
+        (field
+          (identifier))
+        (keyword_end)
+        (dollar_quote))
+      (function_language
+        (keyword_language)
+        (identifier))))
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (statement
+          (update
+            (keyword_update)
+            (relation
+              (object_reference
+                (identifier)))
+            (keyword_set)
+            (assignment
+              (field
+                (identifier))
+              (literal)))
+          (returning
+            (keyword_returning)
+            (select_expression
+              (term
+                (field
+                  (identifier))))
+            (keyword_into)
+            (identifier)))
+        (statement
+          (delete
+            (keyword_delete))
+          (from
+            (keyword_from)
+            (object_reference
+              (identifier)))
+          (returning
+            (keyword_returning)
+            (select_expression
+              (term
+                (field
+                  (identifier))))
+            (keyword_into)
+            (keyword_strict)
+            (identifier)))
+        (statement
+          (insert
+            (keyword_insert)
+            (keyword_into)
+            (object_reference
+              (identifier))
+            (keyword_values)
+            (list
+              (literal)))
+          (returning
+            (keyword_returning)
+            (select_expression
+              (term
+                (field
+                  (identifier))))
+            (keyword_into)
+            (identifier)))
+        (execute_statement
+          (keyword_execute)
+          (literal)
+          (keyword_using)
+          (field
+            (identifier))
+          (keyword_into)
+          (identifier))
+        (statement
+          (keyword_with)
+          (cte
+            (identifier)
+            (keyword_as)
+            (statement
+              (select
+                (keyword_select)
+                (select_expression
+                  (term
+                    (literal))))))
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (all_fields))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))))
+        (statement
+          (keyword_into)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (statement
+          (set_operation
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (field
+                    (identifier)))))
+            (keyword_union)
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (field
+                    (identifier)))))
+            (keyword_into)
+            (select_expression
+              (term
+                (field
+                  (identifier))))))
+        (keyword_end)
+        (dollar_quote))
+      (function_language
+        (keyword_language)
+        (identifier))))
+  (statement
+    (create_function
+      (keyword_create)
+      (keyword_function)
+      (object_reference
+        (identifier))
+      (function_arguments)
+      (keyword_returns)
+      (int
+        (keyword_int))
+      (function_body
+        (keyword_as)
+        (dollar_quote)
+        (keyword_begin)
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (field
+                  (identifier)))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))
+            (order_by
+              (keyword_order)
+              (keyword_by)
+              (order_target
+                (field
+                  (identifier))))
+            (limit
+              (keyword_limit)
+              (literal))))
+        (statement
+          (keyword_into)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (field
+                  (identifier)))))
+          (from
+            (keyword_from)
+            (relation
+              (object_reference
+                (identifier)))
+            (for_clause
+              (keyword_for)
+              (keyword_update))))
+        (statement
+          (keyword_into)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (literal))))
+          (keyword_into)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (statement
+          (select
+            (keyword_select)
+            (select_expression
+              (term
+                (field
+                  (identifier)))))
+          (keyword_into)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (keyword_end)
+        (dollar_quote))
+      (function_language
+        (keyword_language)
+        (identifier))))
+  (statement
+    (keyword_merge)
+    (keyword_into)
+    (object_reference
+      (identifier))
+    (keyword_using)
+    (object_reference
+      (identifier))
+    (keyword_on)
+    (binary_expression
+      (field
+        (identifier))
+      (field
+        (identifier)))
+    (when_clause
+      (keyword_when)
+      (keyword_matched)
+      (keyword_then)
+      (keyword_delete))))
+
+================================================================================
+Dialect scripts 050: MERGE t USING s ON a = b WHEN NOT MATCHED THEN INSERT (a) VALUES
+================================================================================
+
+MERGE t USING s ON a = b WHEN NOT MATCHED THEN INSERT (a) VALUES (1) OUTPUT inserted.a INTO @o;
+VACUUM INTO 'x';
+VACUUM main INTO 'x';
+FETCH NEXT FROM c INTO @a;
+FETCH c INTO @a;
+
+---
+
+(program
+  (statement
+    (keyword_merge)
+    (object_reference
+      (identifier))
+    (keyword_using)
+    (object_reference
+      (identifier))
+    (keyword_on)
+    (binary_expression
+      (field
+        (identifier))
+      (field
+        (identifier)))
+    (when_clause
+      (keyword_when)
+      (keyword_not)
+      (keyword_matched)
+      (keyword_then)
+      (keyword_insert)
+      (list
+        (column
+          (identifier)))
+      (keyword_values)
+      (list
+        (literal)))
+    (tsql_output_clause
+      (keyword_output)
+      (term
+        (field
+          (object_reference
+            (identifier))
+          (identifier)))
+      (keyword_into)
+      (object_reference
+        (identifier))))
+  (statement
+    (keyword_vacuum)
+    (keyword_into)
+    (literal))
+  (statement
+    (keyword_vacuum)
+    (object_reference
+      (identifier))
+    (keyword_into)
+    (literal))
+  (statement
+    (fetch_cursor_statement
+      (keyword_fetch)
+      (keyword_next)
+      (keyword_from)
+      (identifier)
+      (keyword_into)
+      (identifier)))
+  (statement
+    (fetch_cursor_statement
+      (keyword_fetch)
+      (identifier)
+      (keyword_into)
+      (identifier))))
+
+================================================================================
+Dialect scripts 051: INSERT INTO t SELECT a FROM b;
+================================================================================
+
+INSERT INTO t SELECT a FROM b;
+INSERT INTO t SELECT a FROM b INSERT INTO u SELECT c FROM d;
+CREATE EVENT IF NOT EXISTS db.e ON SCHEDULE AT CURRENT_TIMESTAMP + INTERVAL 1 HOUR ON COMPLETION NOT PRESERVE ENABLE COMMENT 'do it' DO CALL p();
+CREATE DEFINER=`root`@`localhost` EVENT e ON SCHEDULE EVERY 1 DAY STARTS '2020-01-01 00:00:00' DO UPDATE t SET a = 1;
+ALTER EVENT e DISABLE;
+
+---
+
+(program
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (field
+              (identifier)))))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier))))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (field
+              (identifier)))))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier))))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (select
+        (keyword_select)
+        (select_expression
+          (term
+            (field
+              (identifier)))))
+      (from
+        (keyword_from)
+        (relation
+          (object_reference
+            (identifier))))))
+  (statement
+    (create_event
+      (keyword_create)
+      (keyword_event)
+      (keyword_if)
+      (keyword_not)
+      (keyword_exists)
+      (object_reference
+        (identifier)
+        (identifier))
+      (keyword_do)
+      (function_body
+        (statement
+          (call_statement
+            (keyword_call)
+            (invocation
+              (object_reference
+                (identifier))))))))
+  (statement
+    (create_event
+      (keyword_create)
+      (keyword_definer)
+      (identifier)
+      (identifier)
+      (keyword_event)
+      (object_reference
+        (identifier))
+      (keyword_do)
+      (function_body
+        (statement
+          (update
+            (keyword_update)
+            (relation
+              (object_reference
+                (identifier)))
+            (keyword_set)
+            (assignment
+              (field
+                (identifier))
+              (literal)))))))
+  (statement
+    (raw_statement
+      (keyword_alter)
+      (keyword_event))))
+
+================================================================================
+Dialect scripts 052: ALTER EVENT e ON SCHEDULE EVERY 2 DAY DO DELETE FROM t;
+================================================================================
+
+ALTER EVENT e ON SCHEDULE EVERY 2 DAY DO DELETE FROM t;
+DROP EVENT IF EXISTS e;
+SHOW CREATE EVENT e;
+CREATE TABLE t (id INT, PRIMARY KEY (id) COMMENT 'x');
+CREATE TABLE t (a INT) SELECT a FROM b;
+
+---
+
+(program
+  (statement
+    (raw_statement
+      (keyword_alter)
+      (keyword_event)))
+  (statement
+    (raw_statement
+      (keyword_drop)
+      (keyword_event)))
+  (statement
+    (keyword_show)
+    (keyword_create)
+    (keyword_event)
+    (object_reference
+      (identifier)))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))
+        (constraints
+          (constraint
+            (keyword_primary)
+            (keyword_key)
+            (ordered_columns
+              (column
+                (identifier)))
+            (keyword_comment)
+            (literal))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 053: CREATE TABLE t ENGINE=InnoDB SELECT a FROM b;
+================================================================================
+
+CREATE TABLE t ENGINE=InnoDB SELECT a FROM b;
+CREATE TABLE t ENGINE=InnoDB AS SELECT a FROM b;
+CREATE TABLE IF NOT EXISTS t SELECT a FROM b WHERE c = 1;
+CREATE TEMPORARY TABLE t SELECT a FROM b UNION SELECT c FROM d;
+CREATE TABLE t (SELECT a FROM b);
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (table_option
+        (keyword_engine)
+        (identifier))
+      (create_query
+        (select
+          (keyword_select)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (from
+          (keyword_from)
+          (relation
+            (object_reference
+              (identifier)))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (table_option
+        (keyword_engine)
+        (identifier))
+      (keyword_as)
+      (create_query
+        (select
+          (keyword_select)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (from
+          (keyword_from)
+          (relation
+            (object_reference
+              (identifier)))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (keyword_if)
+      (keyword_not)
+      (keyword_exists)
+      (object_reference
+        (identifier))
+      (create_query
+        (select
+          (keyword_select)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (from
+          (keyword_from)
+          (relation
+            (object_reference
+              (identifier)))
+          (where
+            (keyword_where)
+            (binary_expression
+              (field
+                (identifier))
+              (literal)))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_temporary)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (create_query
+        (select
+          (keyword_select)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (from
+          (keyword_from)
+          (relation
+            (object_reference
+              (identifier))))
+        (keyword_union)
+        (select
+          (keyword_select)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (from
+          (keyword_from)
+          (relation
+            (object_reference
+              (identifier)))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (create_query
+        (select
+          (keyword_select)
+          (select_expression
+            (term
+              (field
+                (identifier)))))
+        (from
+          (keyword_from)
+          (relation
+            (object_reference
+              (identifier))))))))
+
+================================================================================
+Dialect scripts 054: UPDATE t1 JOIN t2 ON t1.a = t2.a SET t1.b = 1;
+================================================================================
+
+UPDATE t1 JOIN t2 ON t1.a = t2.a SET t1.b = 1;
+UPDATE IGNORE t1, t2 SET t1.a = t2.a WHERE t1.b = t2.b;
+DELETE QUICK FROM t;
+DELETE FROM quick;
+SELECT a FROM t WHERE b = 1 FOR SHARE;
+
+---
+
+(program
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)))
+      (join
+        (keyword_join)
+        (relation
+          (object_reference
+            (identifier)))
+        (keyword_on)
+        (binary_expression
+          (field
+            (object_reference
+              (identifier))
+            (identifier))
+          (field
+            (object_reference
+              (identifier))
+            (identifier))))
+      (keyword_set)
+      (assignment
+        (field
+          (object_reference
+            (identifier))
+          (identifier))
+        (literal))))
+  (statement
+    (update
+      (keyword_update)
+      (keyword_ignore)
+      (relation
+        (object_reference
+          (identifier)))
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (object_reference
+            (identifier))
+          (identifier))
+        (field
+          (object_reference
+            (identifier))
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (object_reference
+              (identifier))
+            (identifier))
+          (field
+            (object_reference
+              (identifier))
+            (identifier))))))
+  (statement
+    (delete
+      (keyword_delete))
+    (from
+      (keyword_from)
+      (object_reference
+        (identifier))))
+  (statement
+    (delete
+      (keyword_delete))
+    (from
+      (keyword_from)
+      (object_reference
+        (identifier))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal)))
+      (for_clause
+        (keyword_for)
+        (keyword_share)))))
+
+================================================================================
+Dialect scripts 055: CREATE TABLE t (a INT, # the id
+================================================================================
+
+CREATE TABLE t (a INT, # the id
+b INT # the 'name'
+);
+
+---
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))
+        (marginalia)
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))
+        (marginalia)))))
+
+================================================================================
+Dialect scripts 056: # comment only
+================================================================================
+
+# comment only
+#comment without space
+SELECT 1;
+
+---
+
+(program
+  (marginalia)
+  (marginalia)
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (literal))))))
+
+================================================================================
+Dialect scripts 057: SELECT a # b FROM t;
+================================================================================
+
+SELECT a # b FROM t;
+SELECT a #> '{a,b}', c #>> '{d}', d #- '{e}' FROM t;
+SELECT * FROM #tmp;
+SELECT * FROM t # comment;
+SELECT [a] FROM t WHERE [b] = 1;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (op_other)
+            (field
+              (identifier))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (op_other)
+            (literal)))
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (op_other)
+            (literal)))
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (op_other)
+            (literal)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (marginalia)
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (literal))))))
+
+================================================================================
+Dialect scripts 058: SELECT x[1], y[1:2], z[a][b] FROM t;
+================================================================================
+
+SELECT x[1], y[1:2], z[a][b] FROM t;
+SELECT SUM(x)[Total], a[b] FROM t;
+SELECT (a).b, (a).b.c, (f(x)).b FROM t;
+SELECT (ARRAY[1,2])[1], ARRAY[a, b][1] FROM t;
+SELECT T.c.value('(@a)[1]', 'int') FROM @x.nodes('/a/b') AS T(c);
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (subscript
+            (field
+              (identifier))
+            (literal)))
+        (term
+          (subscript
+            (field
+              (identifier))
+            (literal)
+            (literal)))
+        (term
+          (subscript
+            (field
+              (identifier))
+            (field
+              (identifier)))
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier))))
+          (identifier))
+        (term
+          (subscript
+            (field
+              (identifier))
+            (field
+              (identifier))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))
+        (term
+          (field_access
+            (parenthesized_expression
+              (field
+                (identifier)))
+            (identifier)
+            (identifier)))
+        (term
+          (field_access
+            (parenthesized_expression
+              (invocation
+                (object_reference
+                  (identifier))
+                (term
+                  (field
+                    (identifier)))))
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (subscript
+            (parenthesized_expression
+              (array
+                (keyword_array)
+                (literal)
+                (literal)))
+            (literal)))
+        (term
+          (subscript
+            (array
+              (keyword_array)
+              (field
+                (identifier))
+              (field
+                (identifier)))
+            (literal)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier)
+              (identifier)
+              (identifier))
+            (term
+              (literal))
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (invocation
+          (object_reference
+            (identifier)
+            (identifier))
+          (term
+            (literal)))
+        (keyword_as)
+        (identifier)
+        (list
+          (column
+            (identifier)))))))
+
+================================================================================
+Dialect scripts 059: SELECT T.c.value('.', 'int') FROM t CROSS APPLY t.x.nodes('/a')
+================================================================================
+
+SELECT T.c.value('.', 'int') FROM t CROSS APPLY t.x.nodes('/a') AS T(c);
+UPDATE t SET x.modify('delete /a');
+SET @x.modify('insert <a/> into (/b)[1]');
+SELECT CAST(a AS xml).query('b').value('.', 'int') FROM t;
+CREATE TABLE t (a datetime(6), b DATETIME (3) NOT NULL, c timestamp(3) DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3));
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier)
+              (identifier)
+              (identifier))
+            (term
+              (literal))
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))
+      (apply_join
+        (keyword_cross)
+        (keyword_apply)
+        (relation
+          (invocation
+            (object_reference
+              (identifier)
+              (identifier)
+              (identifier))
+            (term
+              (literal)))
+          (keyword_as)
+          (identifier)
+          (list
+            (column
+              (identifier)))))))
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (invocation
+        (object_reference
+          (identifier)
+          (identifier))
+        (term
+          (literal)))))
+  (statement
+    (set_statement
+      (keyword_set)
+      (invocation
+        (object_reference
+          (identifier)
+          (identifier))
+        (term
+          (literal)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (invocation
+              (cast
+                (keyword_cast)
+                (field
+                  (identifier))
+                (keyword_as)
+                (keyword_xml))
+              (object_reference
+                (identifier))
+              (term
+                (literal)))
+            (object_reference
+              (identifier))
+            (term
+              (literal))
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (datetime
+            (keyword_datetime)
+            (literal)))
+        (column_definition
+          (identifier)
+          (datetime
+            (keyword_datetime)
+            (literal))
+          (keyword_not)
+          (keyword_null))
+        (column_definition
+          (identifier)
+          (timestamp
+            (keyword_timestamp)
+            (literal))
+          (keyword_default)
+          (keyword_current_timestamp)
+          (literal)
+          (keyword_on)
+          (keyword_update)
+          (keyword_current_timestamp)
+          (literal))))))
+
+================================================================================
+Dialect scripts 060: SELECT CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP(3), CURRENT_TIMEST
+================================================================================
+
+SELECT CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP, current_timestamp - interval '1 day' FROM t;
+INSERT INTO t VALUES (CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP(6));
+SELECT CURRENT_DATE(), CURRENT_TIME(), LOCALTIME(), LOCALTIMESTAMP(2), UTC_TIMESTAMP();
+UPDATE t SET a = CURRENT_TIMESTAMP() WHERE b < CURRENT_TIMESTAMP(6);
+SELECT a NOT RLIKE 'x', a NOT REGEXP BINARY 'x', a REGEXP 'y' FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (literal))))
+        (term
+          (field
+            (identifier)))
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (interval
+              (keyword_interval))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (keyword_values)
+      (list
+        (invocation
+          (object_reference
+            (identifier)))
+        (invocation
+          (object_reference
+            (identifier))
+          (term
+            (literal))))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (literal))))
+        (term
+          (invocation
+            (object_reference
+              (identifier)))))))
+  (statement
+    (update
+      (keyword_update)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (invocation
+          (object_reference
+            (identifier))))
+      (where
+        (keyword_where)
+        (binary_expression
+          (field
+            (identifier))
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (literal)))))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (not_like
+              (keyword_not)
+              (keyword_regexp))
+            (literal)))
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (not_like
+              (keyword_not)
+              (keyword_regexp))
+            (literal
+              (identifier))))
+        (term
+          (binary_expression
+            (field
+              (identifier))
+            (keyword_regexp)
+            (literal)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 061: SELECT trailing, leading, both FROM t;
+================================================================================
+
+SELECT trailing, leading, both FROM t;
+SELECT TRIM(BOTH FROM a), TRIM(TRAILING 'x' FROM b), TRIM(both), TRIM('x' FROM c), TRIM(f(x)) FROM t;
+SELECT substring(a FROM 2), substring(a FOR 2), substring(a FROM 'x' FOR '#'), substring(a.b FROM 1) FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))
+        (term
+          (field
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (keyword_both)
+            (keyword_from)
+            (term
+              (field
+                (identifier)))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (keyword_trailing)
+            (literal)
+            (keyword_from)
+            (term
+              (field
+                (identifier)))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier)))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (literal)
+            (keyword_from)
+            (term
+              (field
+                (identifier)))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (invocation
+                (object_reference
+                  (identifier))
+                (term
+                  (field
+                    (identifier)))))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier))
+            (keyword_from)
+            (term
+              (literal))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier))
+            (keyword_for)
+            (literal)))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier))
+            (keyword_from)
+            (term
+              (literal))
+            (keyword_for)
+            (literal)))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier)
+              (identifier))
+            (keyword_from)
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 062: SHOW CREATE TABLE e;
+================================================================================
+
+SHOW CREATE TABLE e;
+SHOW TABLES;
+CREATE TABLE t (id INT, KEY a (id) USING BTREE COMMENT 'x');
+CREATE TABLE t (id INT, UNIQUE KEY a (id) COMMENT 'x');
+SELECT (a).b FROM t;
+
+---
+
+(program
+  (statement
+    (keyword_show)
+    (keyword_create)
+    (keyword_table)
+    (object_reference
+      (identifier)))
+  (statement
+    (keyword_show)
+    (keyword_tables))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))
+        (constraints
+          (constraint
+            (keyword_key)
+            (identifier)
+            (ordered_columns
+              (column
+                (identifier)))
+            (keyword_using)
+            (keyword_btree)
+            (keyword_comment)
+            (literal))))))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int)))
+        (constraints
+          (constraint
+            (keyword_unique)
+            (keyword_key)
+            (identifier)
+            (ordered_columns
+              (column
+                (identifier)))
+            (keyword_comment)
+            (literal))))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 063: SELECT (a).b.c FROM t;
+================================================================================
+
+SELECT (a).b.c FROM t;
+SELECT (f(x)).b FROM t;
+SELECT (f(x)).* FROM t;
+SELECT dbo.f(a).ToString() FROM t;
+SELECT geography::Point(1, 2, 4326) FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field_access
+            (parenthesized_expression
+              (field
+                (identifier)))
+            (identifier)
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field_access
+            (parenthesized_expression
+              (invocation
+                (object_reference
+                  (identifier))
+                (term
+                  (field
+                    (identifier)))))
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (all_fields
+            (parenthesized_expression
+              (invocation
+                (object_reference
+                  (identifier))
+                (term
+                  (field
+                    (identifier)))))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (invocation
+              (object_reference
+                (identifier)
+                (identifier))
+              (term
+                (field
+                  (identifier))))
+            (object_reference
+              (identifier))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (cast
+            (field
+              (identifier))
+            (object_reference
+              (identifier))
+            (literal)
+            (literal)
+            (literal)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 064: SELECT hierarchyid::GetRoot() FROM t;
+================================================================================
+
+SELECT hierarchyid::GetRoot() FROM t;
+SELECT @x.query('a').value('.', 'int') FROM t;
+SELECT @p.Lat, @p.STX FROM t;
+SELECT substring(a FROM 2) FROM t;
+SELECT substring(a FOR 2) FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (cast
+            (field
+              (identifier))
+            (object_reference
+              (identifier))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (invocation
+              (object_reference
+                (identifier)
+                (identifier))
+              (term
+                (literal)))
+            (object_reference
+              (identifier))
+            (term
+              (literal))
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))
+        (term
+          (field
+            (object_reference
+              (identifier))
+            (identifier)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier))
+            (keyword_from)
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier))
+            (keyword_for)
+            (literal)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+Dialect scripts 065: SELECT substring(a FROM 'x' FOR '#') FROM t;
+================================================================================
+
+SELECT substring(a FROM 'x' FOR '#') FROM t;
+SELECT substring(a.b FROM 1) FROM t;
+SELECT substring(a FROM 1 FOR 2), left(a, 1), right(b, 2) FROM t;
+
+---
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier))
+            (keyword_from)
+            (term
+              (literal))
+            (keyword_for)
+            (literal)))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier)
+              (identifier))
+            (keyword_from)
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (object_reference
+              (identifier))
+            (keyword_from)
+            (term
+              (literal))
+            (keyword_for)
+            (literal)))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier)))
+            (term
+              (literal))))
+        (term
+          (invocation
+            (object_reference
+              (identifier))
+            (term
+              (field
+                (identifier)))
+            (term
+              (literal))))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))

@@ -96,7 +96,7 @@ pub fn collect_sql_structural_facts(
     }
 
     let mut facts = Vec::new();
-    collect_sql_node(tree.root_node(), file_path, content, &mut facts, 0);
+    collect_sql_node(tree.root_node(), &[], file_path, content, &mut facts, 0);
     attach_containing_symbols(&mut facts, symbols);
     sort_structural_facts(&mut facts);
     facts
@@ -112,8 +112,11 @@ pub(crate) fn sql_structural_fact_pattern_ids_for_language(
     }
 }
 
+/// Collect the facts of `node` and its descendants. `earlier` holds the
+/// siblings before `node`.
 fn collect_sql_node(
     node: Node<'_>,
+    earlier: &[Node<'_>],
     file_path: &str,
     content: &str,
     facts: &mut Vec<StructuralFact>,
@@ -129,7 +132,12 @@ fn collect_sql_node(
                 facts.push(fact);
             }
         }
-        "create_view" | "create_materialized_view" => {
+        "create_virtual_table" => {
+            facts.extend(virtual_table_facts(file_path, content, node));
+        }
+        "create_view" | "create_materialized_view" | "alter_view"
+            if find_child(node, "create_query").is_some() =>
+        {
             if let Some(fact) = view_definition_fact(file_path, content, node) {
                 facts.push(fact);
             }
@@ -145,7 +153,7 @@ fn collect_sql_node(
                 facts.push(fact);
             }
         }
-        "create_trigger" => {
+        "create_trigger" | "alter_trigger" => {
             if let Some(fact) = trigger_definition_fact(file_path, content, node) {
                 facts.push(fact);
             }
@@ -159,7 +167,7 @@ fn collect_sql_node(
             if let Some(fact) = column_definition_fact(file_path, content, node) {
                 facts.push(fact);
             }
-            if has_child_kind(node, "keyword_references")
+            if reference_clause(node).is_some()
                 && let Some(fact) = foreign_key_fact(file_path, content, node)
             {
                 facts.push(fact);
@@ -179,25 +187,18 @@ fn collect_sql_node(
                 facts.push(fact);
             }
         }
-        "add_constraint" => {
+        "add_constraint" | "column_index" => {
             if let Some(fact) = constraint_fact(file_path, content, node) {
                 facts.push(fact);
             }
         }
-        "select" => {
-            if let Some(fact) = select_query_fact(file_path, content, node) {
-                facts.push(fact);
-            }
-        }
         "cte" => {
-            if let Some(fact) = cte_fact(file_path, content, node) {
+            if let Some(fact) = cte_fact(file_path, content, node, earlier) {
                 facts.push(fact);
             }
         }
-        "join" => {
-            if let Some(fact) = join_fact(file_path, content, node) {
-                facts.push(fact);
-            }
+        "join" | "cross_join" | "apply_join" | "lateral_join" | "lateral_cross_join" => {
+            facts.push(join_fact(file_path, content, node, earlier));
         }
         "transaction" | "tsql_transaction_action" => {
             if let Some(fact) = transaction_fact(file_path, content, node) {
@@ -250,31 +251,31 @@ fn collect_sql_node(
     let Some(child_depth) = child_tree_depth(depth) else {
         return;
     };
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        collect_sql_node(child, file_path, content, facts, child_depth);
+    let children: Vec<Node<'_>> = node.children(&mut node.walk()).collect();
+    for (index, child) in children.iter().enumerate() {
+        if child.kind() == "select" {
+            facts.push(select_query_fact(file_path, *child, &children[index + 1..]));
+        }
+        collect_sql_node(
+            *child,
+            &children[..index],
+            file_path,
+            content,
+            facts,
+            child_depth,
+        );
     }
 }
 
-fn count_column_definitions(node: Node<'_>) -> usize {
-    find_child(node, "column_definitions")
-        .map(|definitions| count_direct_children(definitions, "column_definition"))
-        .unwrap_or(0)
-}
-
-fn count_table_constraints(node: Node<'_>) -> usize {
-    find_child(node, "column_definitions")
-        .map(|definitions| {
-            let direct = count_direct_children(definitions, "constraint");
-            let mut cursor = definitions.walk();
-            direct
-                + definitions
-                    .children(&mut cursor)
-                    .filter(|child| child.kind() == "constraints")
-                    .map(|constraints| count_direct_children(constraints, "constraint"))
-                    .sum::<usize>()
-        })
-        .unwrap_or(0)
+/// The members of a table's column list. A column that follows a constraint is
+/// inside the `constraints` node.
+fn count_table_members(node: Node<'_>, kind: &str) -> usize {
+    let Some(definitions) = find_child(node, "column_definitions") else {
+        return 0;
+    };
+    let in_constraints = find_child(definitions, "constraints")
+        .map_or(0, |constraints| count_direct_children(constraints, kind));
+    count_direct_children(definitions, kind) + in_constraints
 }
 
 fn table_definition_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
@@ -286,11 +287,11 @@ fn table_definition_fact(file_path: &str, content: &str, node: Node<'_>) -> Opti
     }
     metadata.insert(
         "column_count".to_string(),
-        Value::Number(Number::from(count_column_definitions(node))),
+        Value::Number(Number::from(count_table_members(node, "column_definition"))),
     );
     metadata.insert(
         "constraint_count".to_string(),
-        Value::Number(Number::from(count_table_constraints(node))),
+        Value::Number(Number::from(count_table_members(node, "constraint"))),
     );
     Some(fact_for_node(
         file_path,
@@ -299,6 +300,73 @@ fn table_definition_fact(file_path: &str, content: &str, node: Node<'_>) -> Opti
         node,
         metadata,
     ))
+}
+
+/// A virtual table and its columns. SQLite has no constraints for them.
+fn virtual_table_facts(file_path: &str, content: &str, node: Node<'_>) -> Vec<StructuralFact> {
+    let Some((schema_name, table_name)) =
+        find_object_reference(node).and_then(|name| object_reference_parts(content, name))
+    else {
+        return Vec::new();
+    };
+    let columns = crate::sql::virtual_tables::virtual_columns(content, node);
+    let mut metadata = base_metadata("schema_structure");
+    insert_string(&mut metadata, "table_name", &table_name);
+    if let Some(schema) = schema_name {
+        insert_string(&mut metadata, "schema_name", &schema);
+    }
+    metadata.insert(
+        "column_count".to_string(),
+        Value::Number(Number::from(columns.len())),
+    );
+    metadata.insert(
+        "constraint_count".to_string(),
+        Value::Number(Number::from(0)),
+    );
+    let mut facts = vec![fact_for_node(
+        file_path,
+        TABLE_DEFINITION_PATTERN_ID,
+        "create_virtual_table",
+        node,
+        metadata,
+    )];
+    for column in columns {
+        let Some(column_name) = node_text(content, column.name).map(normalize_sql_identifier)
+        else {
+            continue;
+        };
+        let words = node_text(content, column.argument)
+            .unwrap_or_default()
+            .to_ascii_uppercase()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let not_null = words.windows(2).any(|pair| {
+            matches!(
+                [pair[0].as_str(), pair[1].as_str()],
+                ["NOT", "NULL"] | ["PRIMARY", "KEY"]
+            )
+        });
+        let mut metadata = base_metadata("schema_structure");
+        insert_string(&mut metadata, "column_name", &column_name);
+        if let Some(type_name) = &column.type_text {
+            insert_string(&mut metadata, "type_name", type_name);
+        }
+        insert_string(&mut metadata, "table_name", &table_name);
+        metadata.insert("nullable".to_string(), Value::Bool(!not_null));
+        metadata.insert(
+            "has_default".to_string(),
+            Value::Bool(words.iter().any(|word| word == "DEFAULT")),
+        );
+        facts.push(fact_for_node(
+            file_path,
+            COLUMN_DEFINITION_PATTERN_ID,
+            "column_definition",
+            column.argument,
+            metadata,
+        ));
+    }
+    facts
 }
 
 fn view_definition_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
@@ -346,10 +414,16 @@ fn trigger_definition_fact(
         object_reference_parts(content, find_object_reference(node)?)?;
     let timing = first_child_kind(
         node,
-        &["keyword_before", "keyword_after", "keyword_instead"],
+        &[
+            "keyword_before",
+            "keyword_after",
+            "keyword_instead",
+            "keyword_for",
+        ],
     )
     .map(|kind| match kind.as_str() {
         "keyword_instead" => "instead_of".to_string(),
+        "keyword_for" => "after".to_string(),
         _ => kind.strip_prefix("keyword_").unwrap_or(&kind).to_string(),
     });
     let events = direct_child_kinds(
@@ -363,13 +437,24 @@ fn trigger_definition_fact(
     )
     .into_iter()
     .map(|kind| kind.strip_prefix("keyword_").unwrap_or(kind).to_string())
+    .chain(
+        node.children_by_field_name("event", &mut node.walk())
+            .filter_map(|event| node_text(content, event))
+            .map(str::to_ascii_lowercase),
+    )
     .collect::<Vec<_>>();
     let function_name = find_child(node, "keyword_execute")
+        .filter(|keyword| {
+            keyword
+                .next_named_sibling()
+                .is_some_and(|next| matches!(next.kind(), "keyword_function" | "keyword_procedure"))
+        })
         .and_then(|keyword| find_descendant_after(node, "object_reference", keyword.end_byte(), 0))
         .and_then(|reference| object_reference_parts(content, reference))
         .map(|(_, function)| function);
     let target_table = find_child(node, "keyword_on")
-        .and_then(|keyword| find_descendant_after(node, "object_reference", keyword.end_byte(), 0))
+        .and_then(|keyword| keyword.next_named_sibling())
+        .filter(|target| target.kind() == "object_reference")
         .and_then(|reference| object_reference_parts(content, reference))
         .map(|(_, table)| table);
 
@@ -414,10 +499,14 @@ fn trigger_definition_from_error_fact(
     insert_string(&mut metadata, "trigger_name", &trigger_name);
     if let Some(details) = ERROR_TRIGGER_DETAILS_RE.captures(text) {
         if let Some(timing) = details.get(1) {
-            insert_string(&mut metadata, "timing", timing.as_str());
+            insert_string(
+                &mut metadata,
+                "timing",
+                &timing.as_str().to_ascii_lowercase(),
+            );
         }
         if let Some(event) = details.get(2) {
-            insert_string(&mut metadata, "event", event.as_str());
+            insert_string(&mut metadata, "event", &event.as_str().to_ascii_lowercase());
         }
         if let Some(table) = details.get(3) {
             insert_string(&mut metadata, "target_table", table.as_str());
@@ -458,7 +547,7 @@ fn trigger_definition_from_error_fact(
 
 fn index_definition_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
     let index_name = node
-        .child_by_field_name("name")
+        .child_by_field_name("column")
         .or_else(|| find_child(node, "identifier"))
         .and_then(|name_node| node_text(content, name_node).map(normalize_sql_identifier))?;
     let table_name = find_child(node, "object_reference")
@@ -511,7 +600,7 @@ fn column_definition_fact(
     );
     metadata.insert(
         "has_default".to_string(),
-        Value::Bool(has_child_kind(node, "keyword_default")),
+        Value::Bool(column_has_default(node)),
     );
     Some(fact_for_node(
         file_path,
@@ -523,15 +612,28 @@ fn column_definition_fact(
 }
 
 fn constraint_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
-    let constraint_type = constraint_type_name(node)?;
-    let name_node = node.child_by_field_name("name");
+    let definition = find_child(node, "constraint")
+        .or_else(|| find_child(node, "default_constraint"))
+        .unwrap_or(node);
+    let constraint_type = crate::sql::constraint_type(definition)?;
+    let name_node = node
+        .child_by_field_name("name")
+        .or_else(|| definition.child_by_field_name("name"));
     let constraint_name =
         name_node.and_then(|name_node| node_text(content, name_node).map(normalize_sql_identifier));
     let table_name = table_statement(node)
         .and_then(find_object_reference)
         .and_then(|reference| object_reference_parts(content, reference))
         .map(|(_, table)| table);
-    let column_names = constraint_column_names(content, node);
+    let column_names = match node.parent() {
+        Some(column) if node.kind() == "column_index" => column
+            .child_by_field_name("name")
+            .and_then(|name| node_text(content, name))
+            .map(normalize_sql_identifier)
+            .into_iter()
+            .collect(),
+        _ => constraint_column_names(content, definition),
+    };
 
     let mut metadata = base_metadata("schema_structure");
     insert_string(&mut metadata, "constraint_type", constraint_type);
@@ -562,13 +664,10 @@ fn foreign_key_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<St
         .and_then(|reference| object_reference_parts(content, reference))
         .map(|(_, table)| table);
     let column_names = constraint_column_names(content, node);
-    let references = find_child(node, "object_reference")
-        .or_else(|| {
-            find_child(node, "keyword_references")
-                .and_then(|_| find_descendant(node, "object_reference"))
-        })
+    let clause = reference_clause(node)?;
+    let references = referenced_table(clause)
         .and_then(|reference| object_reference_parts(content, reference))?;
-    let referenced_columns = referenced_column_names(content, node);
+    let referenced_columns = referenced_column_names(content, clause);
 
     let mut metadata = base_metadata("schema_structure");
     if let Some(table) = table_name {
@@ -599,18 +698,31 @@ fn foreign_key_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<St
     ))
 }
 
-fn select_query_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
-    let from_node = query_from_node(node);
-    let flags = select_clause_flags(content, node.start_byte());
-    let projection_count = count_select_projections(node);
-    let source_count = from_node
-        .map(|from| count_direct_children(from, "relation") + count_direct_children(from, "join"))
-        .unwrap_or(0);
+/// `clauses` holds the siblings after the `SELECT`. The clauses of a query
+/// follow it in the tree, up to the next `SELECT` of a set operation.
+fn select_query_fact(file_path: &str, node: Node<'_>, clauses: &[Node<'_>]) -> StructuralFact {
+    let end = clauses
+        .iter()
+        .position(|clause| matches!(clause.kind(), "select" | "statement" | ";"))
+        .unwrap_or(clauses.len());
+    let clauses = &clauses[..end];
+    let mut flags = SelectClauseFlags::default();
+    let mut source_count = 0;
+    for clause in clauses {
+        flags.record(clause.kind());
+        if clause.kind() == "from" {
+            let mut cursor = clause.walk();
+            for inner in clause.named_children(&mut cursor) {
+                flags.record(inner.kind());
+            }
+            source_count += query_sources(*clause).len();
+        }
+    }
 
     let mut metadata = base_metadata("query_structure");
     metadata.insert(
         "projection_count".to_string(),
-        Value::Number(Number::from(projection_count)),
+        Value::Number(Number::from(count_select_projections(node))),
     );
     metadata.insert(
         "source_count".to_string(),
@@ -619,13 +731,35 @@ fn select_query_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<S
     metadata.insert("has_where".to_string(), Value::Bool(flags.has_where));
     metadata.insert("has_group_by".to_string(), Value::Bool(flags.has_group_by));
     metadata.insert("has_order_by".to_string(), Value::Bool(flags.has_order_by));
-    Some(fact_for_node(
-        file_path,
-        SELECT_QUERY_PATTERN_ID,
-        "select",
-        node,
-        metadata,
-    ))
+    fact_for_node(file_path, SELECT_QUERY_PATTERN_ID, "select", node, metadata)
+}
+
+/// The sources a `FROM` reads, in order: each `relation`, and each joined
+/// source without one, such as `CROSS APPLY f(x)`. A join in parentheses
+/// counts as the sources inside it.
+fn query_sources(from: Node<'_>) -> Vec<Node<'_>> {
+    let mut sources = Vec::new();
+    let mut pending: Vec<Node<'_>> = vec![from];
+    while let Some(node) = pending.pop() {
+        let mut cursor = node.walk();
+        let mut inner: Vec<Node<'_>> = node
+            .named_children(&mut cursor)
+            .filter(|child| child.kind() == "relation" || is_join(child.kind()))
+            .collect();
+        if inner.is_empty() && node.id() != from.id() {
+            sources.push(node);
+        }
+        inner.reverse();
+        pending.extend(inner);
+    }
+    sources
+}
+
+fn is_join(kind: &str) -> bool {
+    matches!(
+        kind,
+        "join" | "cross_join" | "apply_join" | "lateral_join" | "lateral_cross_join"
+    )
 }
 
 #[derive(Default)]
@@ -635,106 +769,29 @@ struct SelectClauseFlags {
     has_order_by: bool,
 }
 
-fn select_clause_flags(content: &str, select_start: usize) -> SelectClauseFlags {
-    let base_depth = paren_depth_before(content, select_start);
-    let mut flags = SelectClauseFlags::default();
-    let mut depth = base_depth;
-    let mut cursor = select_start;
-    while cursor < content.len() {
-        let Some(ch) = content[cursor..].chars().next() else {
-            break;
-        };
-        match ch {
-            '\'' | '"' => {
-                cursor = skip_sql_string(content, cursor, ch);
-                continue;
-            }
-            '(' => depth += 1,
-            ')' => {
-                if depth == base_depth {
-                    break;
-                }
-                depth = depth.saturating_sub(1);
-            }
-            ';' if depth == base_depth => break,
+impl SelectClauseFlags {
+    fn record(&mut self, kind: &str) {
+        match kind {
+            "where" => self.has_where = true,
+            "group_by" => self.has_group_by = true,
+            "order_by" => self.has_order_by = true,
             _ => {}
         }
-        if depth == base_depth {
-            if sql_keyword_at(content, cursor, "where") {
-                flags.has_where = true;
-            } else if sql_keyword_at(content, cursor, "group") {
-                flags.has_group_by = true;
-            } else if sql_keyword_at(content, cursor, "order") {
-                flags.has_order_by = true;
-            }
-        }
-        cursor += ch.len_utf8();
     }
-    flags
 }
 
-fn paren_depth_before(content: &str, end: usize) -> usize {
-    let mut depth = 0usize;
-    let mut cursor = 0usize;
-    while cursor < end {
-        let Some(ch) = content[cursor..].chars().next() else {
-            break;
-        };
-        match ch {
-            '\'' | '"' => {
-                cursor = skip_sql_string(content, cursor, ch);
-                continue;
-            }
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-        cursor += ch.len_utf8();
-    }
-    depth
-}
-
-fn skip_sql_string(content: &str, start: usize, quote: char) -> usize {
-    let mut cursor = start + quote.len_utf8();
-    while cursor < content.len() {
-        let Some(ch) = content[cursor..].chars().next() else {
-            break;
-        };
-        cursor += ch.len_utf8();
-        if ch == quote {
-            if content[cursor..].starts_with(quote) {
-                cursor += quote.len_utf8();
-                continue;
-            }
-            break;
-        }
-    }
-    cursor
-}
-
-fn sql_keyword_at(content: &str, start: usize, keyword: &str) -> bool {
-    let Some(candidate) = content.get(start..start + keyword.len()) else {
-        return false;
-    };
-    candidate.eq_ignore_ascii_case(keyword)
-        && content[..start]
-            .chars()
-            .next_back()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_')
-        && content[start + keyword.len()..]
-            .chars()
-            .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_')
-}
-
-fn cte_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
-    let cte_name = node
-        .child_by_field_name("argument")
-        .or_else(|| find_child(node, "identifier"))
-        .and_then(|name_node| node_text(content, name_node).map(normalize_sql_identifier))?;
-    let recursive = query_clause_container(node)
-        .and_then(|container| node_text(content, container))
-        .is_some_and(|text| text.to_ascii_uppercase().contains("RECURSIVE"));
+fn cte_fact(
+    file_path: &str,
+    content: &str,
+    node: Node<'_>,
+    earlier: &[Node<'_>],
+) -> Option<StructuralFact> {
+    let cte_name = cte_name(content, node)?;
+    let recursive = earlier
+        .iter()
+        .rev()
+        .take_while(|sibling| sibling.kind() != "keyword_with")
+        .any(|sibling| sibling.kind() == "keyword_recursive");
 
     let mut metadata = base_metadata("query_structure");
     insert_string(&mut metadata, "cte_name", &cte_name);
@@ -748,11 +805,28 @@ fn cte_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<Structural
     ))
 }
 
-fn join_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
+/// The first identifier of a CTE. The names in its column list follow.
+fn cte_name(content: &str, cte: Node<'_>) -> Option<String> {
+    find_child(cte, "identifier")
+        .and_then(|name| node_text(content, name))
+        .map(normalize_sql_identifier)
+}
+
+fn join_fact(
+    file_path: &str,
+    content: &str,
+    node: Node<'_>,
+    earlier: &[Node<'_>],
+) -> StructuralFact {
     let join_type = join_type_name(node);
-    let left_table = join_left_table(content, node);
-    let right_table =
-        find_child(node, "relation").and_then(|relation| relation_table_name(content, relation));
+    let left_table = earlier
+        .iter()
+        .rfind(|sibling| sibling.kind() == "relation" || is_join(sibling.kind()))
+        .and_then(|left| query_sources(*left).last().copied().or(Some(*left)))
+        .and_then(|source| source_table_name(content, source));
+    let right_table = find_child(node, "relation")
+        .and_then(|right| query_sources(right).first().copied().or(Some(right)))
+        .and_then(|source| source_table_name(content, source));
 
     let mut metadata = base_metadata("query_structure");
     insert_string(&mut metadata, "join_type", &join_type);
@@ -762,22 +836,22 @@ fn join_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<Structura
     if let Some(right) = right_table {
         insert_string(&mut metadata, "right_table", &right);
     }
-    Some(fact_for_node(
-        file_path,
-        JOIN_PATTERN_ID,
-        "join",
-        node,
-        metadata,
-    ))
+    fact_for_node(file_path, JOIN_PATTERN_ID, "join", node, metadata)
 }
 
 fn transaction_fact(file_path: &str, _content: &str, node: Node<'_>) -> Option<StructuralFact> {
-    let transaction_kind = if has_child_kind(node, "keyword_begin") {
+    let transaction_kind = if has_child_kind(node, "keyword_begin")
+        || has_child_kind(node, "keyword_start")
+    {
         "begin"
     } else if has_child_kind(node, "keyword_commit") {
         "commit"
     } else if has_child_kind(node, "keyword_rollback") {
         "rollback"
+    } else if has_child_kind(node, "keyword_release") {
+        "release_savepoint"
+    } else if has_child_kind(node, "keyword_save") || has_child_kind(node, "keyword_savepoint") {
+        "savepoint"
     } else {
         "transaction"
     };
@@ -794,17 +868,16 @@ fn transaction_fact(file_path: &str, _content: &str, node: Node<'_>) -> Option<S
 }
 
 fn update_statement_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
-    let table_name = find_child(node, "relation")
-        .or_else(|| find_child(node, "object_reference"))
-        .and_then(|relation| relation_table_name(content, relation));
+    let target = find_child(node, "relation").or_else(|| find_child(node, "object_reference"));
+    let table_name = target.and_then(|target| {
+        let reference = find_child(target, "object_reference").unwrap_or(target);
+        written_table_name(content, reference, find_child(node, "from"))
+    });
     let mut metadata = base_metadata("mutation_structure");
     if let Some(table) = table_name {
         insert_string(&mut metadata, "table_name", &table);
     }
-    metadata.insert(
-        "has_where".to_string(),
-        Value::Bool(has_child_kind(node, "where")),
-    );
+    metadata.insert("has_where".to_string(), Value::Bool(has_where_clause(node)));
     Some(fact_for_node(
         file_path,
         UPDATE_STATEMENT_PATTERN_ID,
@@ -841,33 +914,60 @@ fn insert_statement_fact(file_path: &str, content: &str, node: Node<'_>) -> Opti
     ))
 }
 
+/// Whether a write has its own `WHERE`, directly or in its `FROM`. The `WHERE`
+/// of a subquery does not count.
+fn has_where_clause(node: Node<'_>) -> bool {
+    find_child(node, "where").is_some() || find_child(node, "from").is_some_and(has_where_clause)
+}
+
+/// The table a write changes. T-SQL `DELETE a FROM accounts a JOIN ...` and
+/// `UPDATE a SET ... FROM accounts a` name it through an alias in `FROM`.
+fn written_table_name(content: &str, target: Node<'_>, from: Option<Node<'_>>) -> Option<String> {
+    let (schema, name) = object_reference_parts(content, target)?;
+    if schema.is_some() {
+        return Some(name);
+    }
+    from.and_then(|from| aliased_table_name(content, from, &name))
+        .or(Some(name))
+}
+
+fn aliased_table_name(content: &str, from: Node<'_>, alias: &str) -> Option<String> {
+    query_sources(from)
+        .into_iter()
+        .find(|relation| {
+            relation
+                .child_by_field_name("alias")
+                .and_then(|name| node_text(content, name))
+                .is_some_and(|name| normalize_sql_identifier(name).eq_ignore_ascii_case(alias))
+        })
+        .and_then(|relation| relation_table_name(content, relation))
+}
+
 fn delete_statement_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<StructuralFact> {
     // Grammar places FROM/WHERE as siblings under `statement`, not under `delete`.
     let statement = node
         .parent()
-        .filter(|parent| parent.kind() == "statement")
+        .filter(|parent| matches!(parent.kind(), "statement" | "subquery"))
         .unwrap_or(node);
-    let table_name = find_child(statement, "from")
-        .and_then(|from| {
-            find_child(from, "object_reference")
-                .or_else(|| find_child(from, "relation"))
-                .and_then(|relation| relation_table_name(content, relation))
-        })
-        .or_else(|| {
-            find_child(statement, "object_reference")
-                .and_then(|relation| relation_table_name(content, relation))
-        });
+    let from = find_child(statement, "from");
+    let table_name = match statement.child_by_field_name("target") {
+        Some(target) => written_table_name(content, target, from),
+        None => from.and_then(|from| {
+            let target =
+                find_child(from, "object_reference").or_else(|| find_child(from, "relation"))?;
+            if target.kind() == "relation" {
+                return relation_table_name(content, target);
+            }
+            written_table_name(content, target, find_child(from, "from"))
+        }),
+    };
     let mut metadata = base_metadata("mutation_structure");
     if let Some(table) = table_name {
         insert_string(&mut metadata, "table_name", &table);
     }
     metadata.insert(
         "has_where".to_string(),
-        Value::Bool(
-            find_child(statement, "from")
-                .map(|from| has_child_kind(from, "where"))
-                .unwrap_or_else(|| has_child_kind(statement, "where")),
-        ),
+        Value::Bool(has_where_clause(statement)),
     );
     Some(fact_for_node(
         file_path,
@@ -1194,7 +1294,12 @@ fn ddl_object_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<Str
             (TYPE_DEFINITION_PATTERN_ID, "create_type")
         }
         "create_role" => {
-            insert_string(&mut metadata, "role_name", &identifier()?);
+            let name = node
+                .named_children(&mut node.walk())
+                .find(|child| matches!(child.kind(), "identifier" | "literal"))
+                .and_then(|name| node_text(content, name))?;
+            let name = normalize_sql_identifier(name.trim_matches('\''));
+            insert_string(&mut metadata, "role_name", &name);
             (ROLE_DEFINITION_PATTERN_ID, "create_role")
         }
         _ => return None,
@@ -1204,23 +1309,14 @@ fn ddl_object_fact(file_path: &str, content: &str, node: Node<'_>) -> Option<Str
     ))
 }
 
-fn constraint_type_name(node: Node<'_>) -> Option<&'static str> {
-    if has_child_kind(node, "keyword_primary") {
-        Some("primary_key")
-    } else if has_child_kind(node, "keyword_foreign") {
-        Some("foreign_key")
-    } else if has_child_kind(node, "keyword_unique") {
-        Some("unique")
-    } else if has_child_kind(node, "keyword_check") {
-        Some("check")
-    } else if has_child_kind(node, "keyword_index") {
-        Some("index")
-    } else {
-        None
-    }
-}
-
 fn join_type_name(node: Node<'_>) -> String {
+    if find_child(node, "keyword_apply").is_some() {
+        return if find_child(node, "keyword_outer").is_some() {
+            "outer_apply".to_string()
+        } else {
+            "cross_apply".to_string()
+        };
+    }
     for kind in [
         "keyword_inner",
         "keyword_left",
@@ -1228,65 +1324,87 @@ fn join_type_name(node: Node<'_>) -> String {
         "keyword_full",
         "keyword_cross",
     ] {
-        if has_child_kind(node, kind) {
+        if find_child(node, kind).is_some() {
             return kind.strip_prefix("keyword_").unwrap_or(kind).to_string();
         }
     }
     "inner".to_string()
 }
 
+/// The nodes of a column's own constraints: its children, and the children of
+/// each `CONSTRAINT name ...` wrapper. Nodes inside a `CHECK` expression or a
+/// type are not constraints of the column.
+fn column_constraint_nodes(column: Node<'_>) -> Vec<Node<'_>> {
+    let mut nodes = Vec::new();
+    let mut cursor = column.walk();
+    for child in column
+        .children(&mut cursor)
+        .filter(|child| !child.is_missing())
+    {
+        if child.kind() == "named_column_constraint" {
+            let mut cursor = child.walk();
+            nodes.extend(child.children(&mut cursor));
+        } else {
+            nodes.push(child);
+        }
+    }
+    nodes
+}
+
 fn column_is_not_null(node: Node<'_>) -> bool {
-    has_child_kind(node, "not_null")
-        || has_child_kind(node, "not_null_constraint")
-        || (has_child_kind(node, "keyword_not") && has_child_kind(node, "keyword_null"))
-        || has_child_kind(node, "keyword_primary")
-        || has_child_kind(node, "primary_key")
+    let nodes = column_constraint_nodes(node);
+    nodes.iter().any(|node| node.kind() == "keyword_primary")
+        || nodes
+            .windows(2)
+            .any(|pair| pair[0].kind() == "keyword_not" && pair[1].kind() == "keyword_null")
+}
+
+fn column_has_default(node: Node<'_>) -> bool {
+    let nodes = column_constraint_nodes(node);
+    nodes.iter().enumerate().any(|(index, node)| {
+        node.kind() == "keyword_default" && !(index > 0 && nodes[index - 1].kind() == "keyword_set")
+    })
 }
 
 fn column_type_name(content: &str, node: Node<'_>) -> Option<String> {
-    node.child_by_field_name("type")
-        .or_else(|| find_child(node, "data_type"))
-        .or_else(|| {
-            find_child(node, "identifier").filter(|&first| {
-                node.child_by_field_name("name")
-                    .is_some_and(|name| first != name)
-            })
-        })
-        .and_then(|type_node| {
-            node_text(content, type_node)
-                .map(str::trim)
-                .map(str::to_string)
-        })
-        .or_else(|| {
-            let mut cursor = node.walk();
-            for child in node.children(&mut cursor) {
-                if matches!(
-                    child.kind(),
-                    "int"
-                        | "bigint"
-                        | "text"
-                        | "varchar"
-                        | "boolean"
-                        | "decimal"
-                        | "keyword_int"
-                        | "keyword_text"
-                        | "keyword_varchar"
-                        | "keyword_boolean"
-                ) {
-                    return node_text(content, child).map(str::trim).map(str::to_string);
-                }
-            }
-            None
-        })
+    crate::sql::types::column_type(content, node)
+}
+
+/// The node that directly holds `REFERENCES`: the constraint, the column, or
+/// the column's `CONSTRAINT name ...` wrapper.
+fn reference_clause(node: Node<'_>) -> Option<Node<'_>> {
+    if find_child(node, "keyword_references").is_some() {
+        return Some(node);
+    }
+    let mut cursor = node.walk();
+    node.children(&mut cursor).find(|child| {
+        child.kind() == "named_column_constraint"
+            && find_child(*child, "keyword_references").is_some()
+    })
+}
+
+fn referenced_table(clause: Node<'_>) -> Option<Node<'_>> {
+    let mut cursor = clause.walk();
+    clause
+        .children(&mut cursor)
+        .skip_while(|child| child.kind() != "keyword_references")
+        .find(|child| child.kind() == "object_reference")
 }
 
 fn constraint_column_names(content: &str, node: Node<'_>) -> Vec<String> {
     if let Some(columns) = find_child(node, "ordered_columns") {
         return collect_ordered_column_names(content, columns);
     }
-    find_child(node, "identifier_list")
-        .map(|list| collect_identifier_names(content, list))
-        .unwrap_or_default()
+    let mut cursor = node.walk();
+    let excluded = node
+        .children(&mut cursor)
+        .filter(|child| child.kind() == "field");
+    std::iter::once(node)
+        .chain(excluded)
+        .filter_map(|owner| owner.child_by_field_name("column"))
+        .filter_map(|column| node_text(content, column))
+        .map(normalize_sql_identifier)
+        .collect()
 }
 
 fn collect_ordered_column_names(content: &str, node: Node<'_>) -> Vec<String> {
@@ -1294,8 +1412,10 @@ fn collect_ordered_column_names(content: &str, node: Node<'_>) -> Vec<String> {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         if child.kind() == "column"
-            && let Some(identifier) = find_child(child, "identifier")
-            && let Some(name) = node_text(content, identifier)
+            && let Some(name) = child
+                .child_by_field_name("name")
+                .or_else(|| find_child(child, "identifier"))
+            && let Some(name) = node_text(content, name)
         {
             names.push(normalize_sql_identifier(name));
         }
@@ -1348,35 +1468,81 @@ fn collect_identifier_names(content: &str, node: Node<'_>) -> Vec<String> {
 
 fn collect_source_tables_in_node(node: Node<'_>, content: &str) -> Vec<String> {
     let mut tables = Vec::new();
-    collect_relation_names(node, content, &mut tables, 0);
+    collect_relation_names(node, content, &[], &mut tables, 0);
     tables.sort();
     tables.dedup();
     tables
 }
 
 /// Collect the tables a query reads: `relation` nodes, and table references
-/// written directly in a `FROM` or `JOIN`. Column qualifiers, function names,
-/// and cast types are not tables.
-fn collect_relation_names(node: Node<'_>, content: &str, tables: &mut Vec<String>, depth: u32) {
+/// written directly in a `FROM`, `JOIN`, or `TABLE t` query. Column qualifiers, function names,
+/// and cast types are not tables, and a name in `query_names` is a CTE.
+fn collect_relation_names(
+    node: Node<'_>,
+    content: &str,
+    query_names: &[String],
+    tables: &mut Vec<String>,
+    depth: u32,
+) {
     if !should_visit_tree_depth(depth) {
         return;
-    }
-
-    let is_table_reference = node.kind() == "relation"
-        || (node.kind() == "object_reference"
-            && node
-                .parent()
-                .is_some_and(|parent| matches!(parent.kind(), "from" | "join")));
-    if is_table_reference && let Some(name) = relation_table_name(content, node) {
-        tables.push(name);
     }
     let Some(child_depth) = child_tree_depth(depth) else {
         return;
     };
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        collect_relation_names(child, content, tables, child_depth);
+    let children: Vec<Node<'_>> = node.children(&mut node.walk()).collect();
+    let mut query_names = query_names.to_vec();
+    if children
+        .iter()
+        .any(|child| child.kind() == "keyword_recursive")
+    {
+        query_names.extend(
+            children
+                .iter()
+                .filter(|child| child.kind() == "cte")
+                .filter_map(|cte| cte_name(content, *cte)),
+        );
     }
+    let reads_whole_table = children.iter().any(|child| child.kind() == "keyword_table");
+    let holds_sources =
+        matches!(node.kind(), "from" | "relation") || is_join(node.kind()) || reads_whole_table;
+    for child in children {
+        if child.kind() == "object_reference"
+            && holds_sources
+            && let Some((schema, name)) = object_reference_parts(content, child)
+        {
+            let is_query_name = schema.is_none()
+                && query_names
+                    .iter()
+                    .any(|query_name| query_name.eq_ignore_ascii_case(&name));
+            if !is_query_name {
+                tables.push(name);
+            }
+            continue;
+        }
+        if child.kind() != "cte" {
+            collect_relation_names(child, content, &query_names, tables, child_depth);
+            continue;
+        }
+        let name = cte_name(content, child);
+        let reads_itself = has_child_kind(child, "set_operation");
+        if reads_itself {
+            query_names.extend(name.clone());
+        }
+        collect_relation_names(child, content, &query_names, tables, child_depth);
+        if !reads_itself {
+            query_names.extend(name);
+        }
+    }
+}
+
+/// The table of a `relation`, or of the `relation` a join holds.
+fn source_table_name(content: &str, source: Node<'_>) -> Option<String> {
+    let relation = match source.kind() {
+        "relation" => source,
+        _ => find_child(source, "relation")?,
+    };
+    relation_table_name(content, relation)
 }
 
 fn relation_table_name(content: &str, node: Node<'_>) -> Option<String> {
@@ -1421,66 +1587,6 @@ fn count_select_expression_projections(node: Node<'_>) -> usize {
     let terms = count_direct_children(node, "term");
     let all_fields = count_direct_children(node, "all_fields");
     terms.max(all_fields).max(1)
-}
-
-fn query_from_node(select_node: Node<'_>) -> Option<Node<'_>> {
-    let mut node = select_node;
-    while let Some(parent) = node.parent() {
-        if let Some(from) = find_descendant_after(parent, "from", select_node.end_byte(), 0) {
-            return Some(from);
-        }
-        if matches!(parent.kind(), "statement" | "create_query") {
-            break;
-        }
-        node = parent;
-    }
-    None
-}
-
-fn query_clause_container(mut node: Node<'_>) -> Option<Node<'_>> {
-    loop {
-        match node.kind() {
-            "statement" | "create_query" => return Some(node),
-            _ => node = node.parent()?,
-        }
-    }
-}
-
-fn enclosing_from_node(mut node: Node<'_>) -> Option<Node<'_>> {
-    while let Some(parent) = node.parent() {
-        if parent.kind() == "from" {
-            return Some(parent);
-        }
-        node = parent;
-    }
-    None
-}
-
-fn join_left_table(content: &str, join_node: Node<'_>) -> Option<String> {
-    let from = enclosing_from_node(join_node)?;
-    let mut previous_table =
-        find_child(from, "relation").and_then(|relation| relation_table_name(content, relation));
-    let mut cursor = from.walk();
-    for child in from.children(&mut cursor) {
-        if same_node(child, join_node) {
-            return previous_table;
-        }
-        match child.kind() {
-            "relation" => {
-                previous_table = relation_table_name(content, child);
-            }
-            "join" => {
-                previous_table = find_child(child, "relation")
-                    .and_then(|relation| relation_table_name(content, relation));
-            }
-            _ => {}
-        }
-    }
-    previous_table
-}
-
-fn same_node(left: Node<'_>, right: Node<'_>) -> bool {
-    left.start_byte() == right.start_byte() && left.end_byte() == right.end_byte()
 }
 
 /// The CREATE TABLE or ALTER TABLE statement a column or constraint belongs to.

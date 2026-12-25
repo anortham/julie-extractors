@@ -457,7 +457,10 @@ fn collect_parse_diagnostics(node: Node<'_>, diagnostics: &mut Vec<ParseDiagnost
     }
 }
 
-fn parse_diagnostic_for_node(node: Node<'_>, kind: ParseDiagnosticKind) -> ParseDiagnostic {
+pub(crate) fn parse_diagnostic_for_node(
+    node: Node<'_>,
+    kind: ParseDiagnosticKind,
+) -> ParseDiagnostic {
     let span = NormalizedSpan::from_node(&node);
     ParseDiagnostic {
         kind,

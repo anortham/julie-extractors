@@ -13,7 +13,9 @@ use std::sync::LazyLock;
 use tree_sitter::Node;
 
 use super::SqlExtractor;
-use crate::sql::helpers::{CREATE_VIEW_RE, normalize_sql_identifier};
+use crate::sql::helpers::{
+    CREATE_VIEW_RE, is_tsql, normalize_sql_identifier, sql_string_literal_text,
+};
 
 static VIEW_FROM_ALIAS_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bFROM\s+[a-zA-Z_][a-zA-Z0-9_]*\s+[a-zA-Z_]").unwrap());
@@ -29,111 +31,57 @@ impl SqlExtractor {
         symbols: &mut Vec<Symbol>,
         parent_id: Option<&str>,
     ) {
-        // Port extractSelectAliases logic using iterative approach to avoid borrow checker issues
-        let term_nodes = self.base.find_nodes_by_type(&select_node, "term");
+        let is_tsql = is_tsql(&self.base.content);
+        for term in self.base.find_nodes_by_type(&select_node, "term") {
+            let Some((alias, expression)) = written_alias(term)
+                .or_else(|| assigned_alias(term, &self.base.content).filter(|_| is_tsql))
+            else {
+                continue;
+            };
+            let alias_text = self.base.get_node_text(&alias);
+            let alias_name = sql_string_literal_text(&alias_text)
+                .unwrap_or_else(|| normalize_sql_identifier(&alias_text));
+            let signature = format!("{} AS {}", self.alias_expression(expression), alias_name);
 
-        for node in term_nodes {
-            let mut children = Vec::new();
-            for i in 0..node.child_count() {
-                if let Some(child) = node.child(i as u32) {
-                    children.push(child);
-                }
-            }
+            let mut metadata = HashMap::new();
+            metadata.insert("isSelectAlias".to_string(), serde_json::Value::Bool(true));
+            metadata.insert("isComputedField".to_string(), serde_json::Value::Bool(true));
 
-            if children.len() >= 3 {
-                for i in 0..(children.len() - 2) {
-                    if children[i + 1].kind() == "keyword_as"
-                        && children[i + 2].kind() == "identifier"
-                    {
-                        let expr_node = children[i];
-                        let alias_name =
-                            normalize_sql_identifier(&self.base.get_node_text(&children[i + 2]));
-                        let expr_text = self.base.get_node_text(&expr_node);
-
-                        // Determine expression type for better signatures - CRITICAL: Window function handling
-                        let expression = match expr_node.kind() {
-                            "case" => "CASE expression".to_string(),
-                            "window_function" => {
-                                // Keep the OVER clause in the signature for window functions
-                                if expr_text.contains("OVER (") {
-                                    if let Some(over_index) = expr_text.find("OVER (") {
-                                        if let Some(end_index) = expr_text[over_index..].find(')') {
-                                            // Use safe UTF-8 aware substring extraction
-                                            let total_len = over_index + end_index + 1;
-                                            if expr_text.is_char_boundary(total_len) {
-                                                expr_text[0..total_len].to_string()
-                                            } else {
-                                                expr_text.clone()
-                                            }
-                                        } else {
-                                            expr_text.clone() // Keep full text if no closing paren
-                                        }
-                                    } else {
-                                        expr_text.clone()
-                                    }
-                                } else {
-                                    expr_text.clone() // Keep full text for window_function type
-                                }
-                            }
-                            _ => {
-                                if expr_text.contains("OVER (") {
-                                    // Handle expressions with OVER clauses that aren't detected as window_function
-                                    if let Some(over_index) = expr_text.find("OVER (") {
-                                        if let Some(end_index) = expr_text[over_index..].find(')') {
-                                            // Use safe UTF-8 aware substring extraction
-                                            let total_len = over_index + end_index + 1;
-                                            if expr_text.is_char_boundary(total_len) {
-                                                expr_text[0..total_len].to_string()
-                                            } else {
-                                                expr_text.clone()
-                                            }
-                                        } else {
-                                            expr_text.clone()
-                                        }
-                                    } else {
-                                        expr_text.clone()
-                                    }
-                                } else if expr_text.contains("COUNT")
-                                    || expr_text.contains("SUM")
-                                    || expr_text.contains("AVG")
-                                    || expr_text.contains("MAX")
-                                    || expr_text.contains("MIN")
-                                {
-                                    format!(
-                                        "{}()",
-                                        expr_text.split('(').next().unwrap_or(&expr_text)
-                                    )
-                                } else {
-                                    expr_text.clone()
-                                }
-                            }
-                        };
-
-                        let signature = format!("{} AS {}", expression, alias_name);
-
-                        let mut metadata = HashMap::new();
-                        metadata.insert("isSelectAlias".to_string(), serde_json::Value::Bool(true));
-                        metadata
-                            .insert("isComputedField".to_string(), serde_json::Value::Bool(true));
-
-                        let options = SymbolOptions {
-                            signature: Some(signature),
-                            visibility: Some(crate::base::Visibility::Public),
-                            parent_id: parent_id.map(|s| s.to_string()),
-                            doc_comment: None,
-                            metadata: Some(metadata),
-                            annotations: Vec::new(),
-                        };
-
-                        let alias_symbol =
-                            self.base
-                                .create_symbol(&node, alias_name, SymbolKind::Field, options);
-                        symbols.push(alias_symbol);
-                        break;
-                    }
-                }
-            }
+            let options = SymbolOptions {
+                signature: Some(signature),
+                visibility: Some(crate::base::Visibility::Public),
+                parent_id: parent_id.map(|s| s.to_string()),
+                doc_comment: None,
+                metadata: Some(metadata),
+                annotations: Vec::new(),
+            };
+            symbols.push(
+                self.base
+                    .create_symbol(&term, alias_name, SymbolKind::Field, options),
+            );
         }
+    }
+
+    /// The expression in the signature of an alias: a window function up to
+    /// the end of its `OVER (...)`, the name of an aggregate, or the full text.
+    fn alias_expression(&self, expression: Node) -> String {
+        if expression.kind() == "case" {
+            return "CASE expression".to_string();
+        }
+        let text = self.base.get_node_text(&expression);
+        if let Some(over) = text.find("OVER (") {
+            return match text[over..].find(')') {
+                Some(end) => text[..=over + end].to_string(),
+                None => text,
+            };
+        }
+        let is_aggregate = ["COUNT", "SUM", "AVG", "MAX", "MIN"]
+            .iter()
+            .any(|name| text.contains(name));
+        if is_aggregate && expression.kind() != "window_function" {
+            return format!("{}()", text.split('(').next().unwrap_or(&text));
+        }
+        text
     }
 
     /// Extract view columns from CREATE VIEW statement
@@ -251,9 +199,41 @@ impl SqlExtractor {
     }
 }
 
+/// The alias and the expression of `expression AS name` or `expression name`.
+fn written_alias(term: Node) -> Option<(Node, Node)> {
+    let expression = term.child_by_field_name("value")?;
+    Some((term.child_by_field_name("alias")?, expression))
+}
+
+/// The alias and the expression of T-SQL `name = expression`, which other
+/// dialects read as a comparison.
+pub(super) fn assigned_alias<'tree>(
+    term: Node<'tree>,
+    content: &str,
+) -> Option<(Node<'tree>, Node<'tree>)> {
+    if term.parent()?.kind() != "select_expression" {
+        return None;
+    }
+    let comparison = term
+        .child_by_field_name("value")
+        .filter(|value| value.kind() == "binary_expression")?;
+    let alias = comparison.child_by_field_name("left")?;
+    let operator = comparison.child_by_field_name("operator")?;
+    let is_name = match alias.kind() {
+        "field" => alias.named_child_count() == 1,
+        "literal" => true,
+        _ => false,
+    };
+    let is_variable = content.as_bytes().get(alias.start_byte()) == Some(&b'@');
+    if operator.kind() != "=" || !is_name || is_variable {
+        return None;
+    }
+    Some((alias, comparison.child_by_field_name("right")?))
+}
+
 /// The nearest view or CTE that owns a SELECT's result columns. A SELECT
 /// outside every view and CTE declares no columns, so its aliases are not
-/// symbols.
+/// symbols. A `statement` that is not part of a query ends the search.
 pub(super) fn alias_owner_kind(select: Node) -> Option<&'static str> {
     let mut current = select.parent();
     while let Some(node) = current {
@@ -261,8 +241,16 @@ pub(super) fn alias_owner_kind(select: Node) -> Option<&'static str> {
             "cte" => return Some("cte"),
             "create_view" => return Some("create_view"),
             "create_materialized_view" => return Some("create_materialized_view"),
+            "alter_view" => return Some("alter_view"),
             "subquery" | "create_function" | "create_procedure" | "alter_function"
-            | "alter_procedure" | "create_trigger" => return None,
+            | "alter_procedure" | "create_trigger" | "alter_trigger" => return None,
+            "statement" => {
+                let parent = node.parent()?;
+                if !matches!(parent.kind(), "cte" | "create_query") {
+                    return None;
+                }
+                current = Some(parent);
+            }
             _ => current = node.parent(),
         }
     }

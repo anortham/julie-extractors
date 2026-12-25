@@ -400,7 +400,7 @@ fn column_references_resolve_table_aliases() {
             ("user_id", Some("orders")),
             ("balance", Some("accounts")),
             ("id", Some("accounts")),
-            ("balance", None),
+            ("balance", Some("accounts")),
             ("id", Some("accounts")),
         ]
     );

@@ -247,6 +247,7 @@ const CSS_DOCS: &[DocCommentStyle] = &[DocCommentStyle::PlainSlashStarBlock];
 const SQL_DOCS: &[DocCommentStyle] = &[
     DocCommentStyle::PlainSlashStarBlock,
     DocCommentStyle::SqlLine,
+    DocCommentStyle::HashLine,
 ];
 const LUA_DOCS: &[DocCommentStyle] = &[
     DocCommentStyle::LuaTripleDash,

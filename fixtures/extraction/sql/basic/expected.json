@@ -248,25 +248,24 @@
       "start_line": 31,
       "start_column": 0,
       "end_line": 39,
-      "end_column": 4,
+      "end_column": 3,
       "start_byte": 638,
-      "end_byte": 813,
+      "end_byte": 812,
       "body_span": {
         "start_line": 34,
-        "start_column": 5,
+        "start_column": 0,
         "end_line": 39,
         "end_column": 3,
-        "start_byte": 718,
+        "start_byte": 713,
         "end_byte": 812
       },
-      "body_hash": "3c081c8730b683ada6a9b5e2bb52f54b",
+      "body_hash": "a447a487a030c40380c379ff14c6c2fe",
       "signature": "CREATE TRIGGER refresh_active_workers AFTER INSERT ON workers",
       "doc_comment": null,
       "visibility": "Public",
       "parent_key": null,
       "metadata": {
-        "bodySpanSource": "recovery_heuristic",
-        "extractedFromError": true,
+        "bodySpanSource": "function_body",
         "isTrigger": true
       },
       "annotations": [],
@@ -402,6 +401,28 @@
     },
     {
       "from_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "to_key": "fixtures/extraction/sql/basic/source.sql:jobs:6:0",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "line_number": 35,
+      "span": {
+        "start_line": 35,
+        "start_column": 16,
+        "end_line": 35,
+        "end_column": 20,
+        "start_byte": 735,
+        "end_byte": 739
+      },
+      "reference_site_is_exact": false,
+      "confidence": "0.950",
+      "metadata": {
+        "isExternal": false,
+        "relationshipType": "table_reference",
+        "targetTable": "jobs"
+      }
+    },
+    {
+      "from_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
       "to_key": "fixtures/extraction/sql/basic/source.sql:workers:1:0",
       "kind": "references",
       "file_path": "fixtures/extraction/sql/basic/source.sql",
@@ -419,6 +440,28 @@
       "metadata": {
         "isExternal": false,
         "relationshipType": "trigger_target",
+        "targetTable": "workers"
+      }
+    },
+    {
+      "from_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "to_key": "fixtures/extraction/sql/basic/source.sql:workers:1:0",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "line_number": 37,
+      "span": {
+        "start_line": 37,
+        "start_column": 9,
+        "end_line": 37,
+        "end_column": 16,
+        "start_byte": 779,
+        "end_byte": 786
+      },
+      "reference_site_is_exact": false,
+      "confidence": "0.950",
+      "metadata": {
+        "isExternal": false,
+        "relationshipType": "table_reference",
         "targetTable": "workers"
       }
     }
@@ -590,6 +633,62 @@
       }
     },
     {
+      "key": "fixtures/extraction/sql/basic/source.sql:id:member_access:36:15",
+      "name": "id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "start_line": 36,
+      "start_column": 15,
+      "end_line": 36,
+      "end_column": 17,
+      "start_byte": 767,
+      "end_byte": 769,
+      "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read",
+        "receiver": "NEW"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/basic/source.sql:id:member_access:38:14",
+      "name": "id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "start_line": 38,
+      "start_column": 14,
+      "end_line": 38,
+      "end_column": 16,
+      "start_byte": 801,
+      "end_byte": 803,
+      "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read",
+        "receiver": "NEW"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/basic/source.sql:jobs:type_usage:35:16",
+      "name": "jobs",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "start_line": 35,
+      "start_column": 16,
+      "end_line": 35,
+      "end_column": 20,
+      "start_byte": 735,
+      "end_byte": 739,
+      "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
       "key": "fixtures/extraction/sql/basic/source.sql:name:member_access:14:11",
       "name": "name",
       "kind": "member_access",
@@ -726,6 +825,26 @@
       }
     },
     {
+      "key": "fixtures/extraction/sql/basic/source.sql:worker_id:member_access:35:22",
+      "name": "worker_id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "start_line": 35,
+      "start_column": 22,
+      "end_line": 35,
+      "end_column": 31,
+      "start_byte": 741,
+      "end_byte": 750,
+      "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "jobs",
+      "metadata": {
+        "access": "write"
+      }
+    },
+    {
       "key": "fixtures/extraction/sql/basic/source.sql:workers:type_usage:15:5",
       "name": "workers",
       "kind": "type_usage",
@@ -804,6 +923,38 @@
       "containing_key": null,
       "target_key": null,
       "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/basic/source.sql:workers:type_usage:32:16",
+      "name": "workers",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "start_line": 32,
+      "start_column": 16,
+      "end_line": 32,
+      "end_column": 23,
+      "start_byte": 692,
+      "end_byte": 699,
+      "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/basic/source.sql:workers:type_usage:37:9",
+      "name": "workers",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "start_line": 37,
+      "start_column": 9,
+      "end_line": 37,
+      "end_column": 16,
+      "start_byte": 779,
+      "end_byte": 786,
+      "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "target_key": null,
+      "confidence": "1.000"
     }
   ],
   "types": [
@@ -871,35 +1022,7 @@
       "metadata": null
     }
   ],
-  "parse_diagnostics": [
-    {
-      "kind": "Error",
-      "start_line": 31,
-      "start_column": 0,
-      "end_line": 39,
-      "end_column": 4,
-      "start_byte": 638,
-      "end_byte": 813
-    },
-    {
-      "kind": "Error",
-      "start_line": 34,
-      "start_column": 0,
-      "end_line": 36,
-      "end_column": 17,
-      "start_byte": 713,
-      "end_byte": 769
-    },
-    {
-      "kind": "Error",
-      "start_line": 38,
-      "start_column": 4,
-      "end_line": 38,
-      "end_column": 13,
-      "start_byte": 791,
-      "end_byte": 800
-    }
-  ],
+  "parse_diagnostics": [],
   "structural_facts": [
     {
       "pattern_id": "sql.column_definition.v1",
@@ -1114,6 +1237,28 @@
       }
     },
     {
+      "pattern_id": "sql.insert_statement.v1",
+      "capture_name": "insert",
+      "node_kind": "insert",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "start_line": 35,
+      "start_column": 4,
+      "end_line": 38,
+      "end_column": 20,
+      "start_byte": 723,
+      "end_byte": 807,
+      "confidence": "1.000",
+      "metadata": {
+        "has_select": true,
+        "has_values": false,
+        "pattern_version": 1,
+        "query_family": "mutation_structure",
+        "table_name": "jobs"
+      }
+    },
+    {
       "pattern_id": "sql.join.v1",
       "capture_name": "join",
       "node_kind": "join",
@@ -1179,6 +1324,30 @@
         "has_where": true,
         "pattern_version": 1,
         "projection_count": 2,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/basic/source.sql",
+      "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
+      "start_line": 36,
+      "start_column": 4,
+      "end_line": 36,
+      "end_column": 17,
+      "start_byte": 756,
+      "end_byte": 769,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": false,
+        "has_where": true,
+        "pattern_version": 1,
+        "projection_count": 1,
         "query_family": "query_structure",
         "source_count": 1
       }
@@ -1273,24 +1442,27 @@
     },
     {
       "pattern_id": "sql.trigger_definition.v1",
-      "capture_name": "error_trigger",
-      "node_kind": "ERROR",
+      "capture_name": "create_trigger",
+      "node_kind": "create_trigger",
       "language": "sql",
       "file_path": "fixtures/extraction/sql/basic/source.sql",
       "containing_key": "fixtures/extraction/sql/basic/source.sql:refresh_active_workers:31:0",
       "start_line": 31,
       "start_column": 0,
       "end_line": 39,
-      "end_column": 4,
+      "end_column": 3,
       "start_byte": 638,
-      "end_byte": 813,
+      "end_byte": 812,
       "confidence": "1.000",
       "metadata": {
-        "event": "INSERT",
+        "event": "insert",
+        "events": [
+          "insert"
+        ],
         "pattern_version": 1,
         "query_family": "schema_structure",
         "target_table": "workers",
-        "timing": "AFTER",
+        "timing": "after",
         "trigger_name": "refresh_active_workers"
       }
     },
@@ -1395,16 +1567,16 @@
       "language": "sql",
       "file_path": "fixtures/extraction/sql/basic/source.sql",
       "covered_lines": 6,
-      "covered_bytes": 94,
+      "covered_bytes": 99,
       "decision_count": 1,
       "loop_count": 0,
-      "max_nesting_depth": 0,
+      "max_nesting_depth": 1,
       "parameter_count": null,
       "start_line": 34,
-      "start_column": 5,
+      "start_column": 0,
       "end_line": 39,
       "end_column": 3,
-      "start_byte": 718,
+      "start_byte": 713,
       "end_byte": 812,
       "metadata": {
         "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",

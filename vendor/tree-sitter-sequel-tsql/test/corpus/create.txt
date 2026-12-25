@@ -1713,11 +1713,11 @@ CREATE TABLE "Role" (
           name: (literal)
           type: (bigint
             (keyword_bigint))
-          (keyword_generated)
-          (keyword_always)
-          (keyword_as)
-          (field
-            name: (identifier)))
+          (generated_identity
+            (keyword_generated)
+            (keyword_always)
+            (keyword_as)
+            (keyword_identity)))
         (column_definition
           name: (literal)
           type: (varchar
@@ -1903,7 +1903,8 @@ CREATE SCHEMA hollywood
     (create_schema
       (keyword_create)
       (keyword_schema)
-      (identifier))
+      (identifier)))
+  (statement
     (create_table
       (keyword_create)
       (keyword_table)
@@ -1919,7 +1920,8 @@ CREATE SCHEMA hollywood
         (column_definition
           (identifier)
           (keyword_text)
-          (array_size_definition))))
+          (array_size_definition)))))
+  (statement
     (create_view
       (keyword_create)
       (keyword_view)

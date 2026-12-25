@@ -885,7 +885,7 @@ $function$;
         (function_declaration
           (identifier)
           (keyword_text)
-          (statement
+          (subquery
             (select
               (keyword_select)
               (select_expression
@@ -1244,9 +1244,10 @@ RETURNS int
             (relation
               (object_reference
                 (identifier)))))
-        (keyword_return)
-        (field
-          (identifier))
+        (return_statement
+          (keyword_return)
+          (field
+            (identifier)))
         (keyword_end)))))
 
 ================================================================================
@@ -1317,9 +1318,10 @@ RETURNS int
             (relation
               (object_reference
                 (identifier)))))
-        (keyword_return)
-        (field
-          (identifier))
+        (return_statement
+          (keyword_return)
+          (field
+            (identifier)))
         (keyword_end)))))
 
 ================================================================================
@@ -1402,9 +1404,10 @@ RETURNS int
             (relation
               (object_reference
                 (identifier)))))
-        (keyword_return)
-        (field
-          (identifier))
+        (return_statement
+          (keyword_return)
+          (field
+            (identifier)))
         (keyword_end)))))
 
 ================================================================================
@@ -1469,33 +1472,36 @@ RETURNS int
             (identifier)
             (int
               (keyword_int))))
-        (keyword_begin)
-        (statement
-          (select
-            (keyword_select)
-            (select_expression
-              (term
-                (all_fields))))
-          (from
-            (keyword_from)
-            (relation
-              (object_reference
-                (identifier)))))
-        (keyword_end)
-        (keyword_begin)
-        (statement
-          (select
-            (keyword_select)
-            (select_expression
-              (term
-                (all_fields))))
-          (from
-            (keyword_from)
-            (relation
-              (object_reference
-                (identifier)))))
-        (keyword_end)
-        (keyword_return)
-        (field
-          (identifier))
+        (begin_end_block
+          (keyword_begin)
+          (statement
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (all_fields))))
+            (from
+              (keyword_from)
+              (relation
+                (object_reference
+                  (identifier)))))
+          (keyword_end))
+        (begin_end_block
+          (keyword_begin)
+          (statement
+            (select
+              (keyword_select)
+              (select_expression
+                (term
+                  (all_fields))))
+            (from
+              (keyword_from)
+              (relation
+                (object_reference
+                  (identifier)))))
+          (keyword_end))
+        (return_statement
+          (keyword_return)
+          (field
+            (identifier)))
         (keyword_end)))))

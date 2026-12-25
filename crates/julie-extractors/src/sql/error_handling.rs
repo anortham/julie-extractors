@@ -58,7 +58,7 @@ pub(super) fn extract_multiple_from_error_node(
     routines::extract_functions_from_error(&error_text, base, &node, symbols, parent_id);
     views::extract_views_from_error(&error_text, base, &node, symbols, parent_id);
     constraints::extract_constraints_from_error(&error_text, base, &node, symbols, parent_id);
-    routines::extract_aggregates_from_error(&error_text, base, &node, symbols, parent_id);
+    routines::extract_aggregates_from_text(&error_text, base, &node, symbols, parent_id);
 
     // Kept here: schemas.rs is at its line limit
     extract_schemas_from_error(&error_text, base, &node, symbols, parent_id);

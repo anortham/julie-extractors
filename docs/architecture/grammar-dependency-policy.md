@@ -77,7 +77,7 @@ The language-coverage corrections also use these licensed local packages:
 | `tree-sitter-powershell` | `0.26.6-julie.1` | Published 0.26.6, plus argument-mode paths with adjacent variable segments. |
 | `tree-sitter-erlang` | `0.21.0-julie.1` | Published 0.21.0, plus opaque macro catch heads with source-local bodies. |
 | `tree-sitter-vb-dotnet` | `0.1.0-julie.1` | Previously pinned LuisCarreras fork, plus repeated parameter attribute blocks. |
-| `tree-sitter-sequel-tsql` | `0.4.2-julie.2` | Previously pinned anortham fork, plus the T-SQL routine, temporal table and statement forms exercised by the coverage fixtures, and the session, permission, constraint and time zone forms in the `tsql_administration` fixture. |
+| `tree-sitter-sequel-tsql` | `0.4.2-julie.3` | Previously pinned anortham fork, plus the T-SQL routine, temporal table and statement forms exercised by the coverage fixtures, and the session, permission, constraint and time zone forms in the `tsql_administration` fixture, scripts without semicolons, the PL/pgSQL and SQLite forms in the `tsql_scripts`, `pg_routines` and `sqlite_schema` fixtures, the MySQL and query forms in the `mysql_scripts` and `dialect_queries` fixtures, and the statement forms of each dialect in the `dialects.txt`, `dialect_forms.txt` and `dialect_scripts.txt` corpus files. |
 
 Each package retains its upstream license and records its source and generation
 provenance beside the grammar. Erlang's actual upstream license is Apache-2.0;

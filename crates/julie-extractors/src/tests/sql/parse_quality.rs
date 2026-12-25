@@ -10,7 +10,9 @@ fn parse_sql_diagnostics(source: &str) -> Vec<crate::base::ParseDiagnostic> {
     let tree = parser
         .parse(source, None)
         .expect("SQL parse should return a tree (possibly with ERROR nodes)");
-    parse_diagnostics_for_tree(&tree)
+    let mut diagnostics = parse_diagnostics_for_tree(&tree);
+    diagnostics.extend(crate::sql::diagnostics::hidden_missing_tokens(&tree));
+    diagnostics
 }
 
 fn assert_clean_parse(label: &str, source: &str) {
@@ -528,4 +530,24 @@ fn tsql_administration_fixture_parses_cleanly() {
         "tsql_administration fixture",
         include_str!("../../../../../fixtures/extraction/sql/tsql_administration/source.sql"),
     );
+}
+
+/// Tree-sitter stores a parse action index in 16 bits. The generator does not
+/// stop at a larger table, and the parser then reads the wrong actions.
+#[test]
+fn vendored_grammar_parse_table_fits_its_index_type() {
+    let parser = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vendor/tree-sitter-sequel-tsql/src/parser.c");
+    let mut file = std::fs::File::open(parser).unwrap();
+    std::io::Seek::seek(&mut file, std::io::SeekFrom::End(-1_000_000)).unwrap();
+    let mut tail = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut tail).unwrap();
+    let last_action_index: usize = String::from_utf8_lossy(&tail)
+        .lines()
+        .filter_map(|line| line.strip_prefix("  [")?.split_once("] = {.entry"))
+        .filter_map(|(index, _)| index.parse().ok())
+        .next_back()
+        .unwrap();
+    assert!(last_action_index > 60_000);
+    assert!(last_action_index <= usize::from(u16::MAX));
 }

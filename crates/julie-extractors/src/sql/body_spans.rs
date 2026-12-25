@@ -50,13 +50,16 @@ pub(super) fn finalize_sql_trigger_symbol(
         if let Some(metadata) = symbol.metadata.as_mut() {
             metadata.remove("bodySpanSource");
         }
-    } else {
-        finalize_sql_callable_symbol(base, symbol);
+        return;
+    }
+    match base.find_child_by_type(&node, "function_body") {
+        Some(body) if is_complete_body(body) => set_syntax_body(base, symbol, body),
+        _ => finalize_sql_callable_symbol(base, symbol),
     }
 }
 
 fn is_trigger_execution_reference(node: tree_sitter::Node) -> bool {
-    if node.kind() != "create_trigger" {
+    if !matches!(node.kind(), "create_trigger" | "alter_trigger") {
         return false;
     }
 
@@ -84,7 +87,8 @@ pub(super) fn is_complete_body(body: tree_sitter::Node) -> bool {
     let children: Vec<_> = body.named_children(&mut cursor).collect();
     if children.iter().any(|child| child.kind() == "keyword_begin") {
         return children
-            .last()
+            .iter()
+            .rfind(|child| !matches!(child.kind(), "dollar_quote" | "identifier" | "comment"))
             .is_some_and(|child| child.kind() == "keyword_end");
     }
     !body.has_error()

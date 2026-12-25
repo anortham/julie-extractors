@@ -11,6 +11,7 @@
 //! - **error_handling.rs**: ERROR node processing
 //! - **views.rs**: View columns and SELECT alias extraction
 //! - **identifiers.rs**: Identifier usage extraction
+//! - **virtual_tables.rs**: SQLite virtual table columns
 //!
 //! This enables full-stack symbol tracing from frontend -> API -> database schema.
 
@@ -18,6 +19,7 @@ mod aliases;
 mod body_spans;
 pub(crate) mod complexity_metrics;
 mod constraints;
+pub(crate) mod diagnostics;
 pub(crate) mod doc_comments;
 mod error_handling;
 pub(crate) mod helpers;
@@ -28,8 +30,11 @@ mod routines;
 mod schema_relationships;
 mod schemas;
 mod test_detection;
-mod types;
+pub(crate) mod types;
 mod views;
+pub(crate) mod virtual_tables;
+
+pub(crate) use constraints::constraint_type;
 
 use crate::base::{
     BaseExtractor, ContainingSymbolIndex, Identifier, PendingRelationship, Relationship,
@@ -49,6 +54,7 @@ use tree_sitter::Tree;
 pub struct SqlExtractor {
     pub(crate) base: BaseExtractor,
     routine_variables: HashMap<String, std::collections::HashSet<String>>,
+    is_tsql: bool,
 }
 
 impl SqlExtractor {
@@ -61,6 +67,7 @@ impl SqlExtractor {
         Self {
             base: BaseExtractor::new(language, file_path, content, workspace_root),
             routine_variables: HashMap::new(),
+            is_tsql: false,
         }
     }
 
@@ -102,13 +109,14 @@ impl SqlExtractor {
         doc_comments::apply_catalog_comments(&self.base, tree.root_node(), &mut symbols);
         self.record_declared_types(tree.root_node(), &symbols);
         let containing_symbols = self.base.containing_symbol_index(&symbols);
-        self.walk_for_string_literals(tree.root_node(), &containing_symbols, 0);
+        self.walk_for_string_literals(tree.root_node(), None, &containing_symbols, 0);
         symbols
     }
 
     fn walk_for_string_literals(
         &mut self,
         node: tree_sitter::Node,
+        column: Option<tree_sitter::Node>,
         containing_symbols: &ContainingSymbolIndex<'_>,
         depth: u32,
     ) {
@@ -121,7 +129,7 @@ impl SqlExtractor {
                 .find(node)
                 .map(|symbol| symbol.id.clone());
             if let Some(text) = self.decode_sql_string_literal(&node) {
-                let carrier = self.sql_literal_carrier(&node);
+                let carrier = self.sql_literal_carrier(&node, column);
                 self.base
                     .record_literal(&node, text, carrier, 0, containing_symbol_id);
             }
@@ -130,27 +138,35 @@ impl SqlExtractor {
         let Some(child_depth) = child_tree_depth(depth) else {
             return;
         };
+        let column = if node.kind() == "column_definition" {
+            Some(node)
+        } else {
+            column
+        };
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
-            self.walk_for_string_literals(child, containing_symbols, child_depth);
+            self.walk_for_string_literals(child, column, containing_symbols, child_depth);
         }
     }
 
-    fn sql_literal_carrier(&self, node: &tree_sitter::Node) -> Option<String> {
+    fn sql_literal_carrier(
+        &self,
+        node: &tree_sitter::Node,
+        column: Option<tree_sitter::Node>,
+    ) -> Option<String> {
         if let Some(carrier) = self.dynamic_sql_carrier(node) {
             return Some(carrier);
         }
-        if self.literal_is_in_default_clause(node) {
-            return Some("DEFAULT".to_string());
-        }
-        if let Some(column_def) = self.find_ancestor(node, "column_definition") {
-            let name_node = self
-                .base
-                .find_child_by_type(&column_def, "identifier")
-                .or_else(|| self.base.find_child_by_type(&column_def, "column_name"));
-            if let Some(name_node) = name_node {
+        if let Some(column) = column {
+            if literal_is_in_default_clause(column, *node) {
+                return Some("DEFAULT".to_string());
+            }
+            if let Some(name) = column
+                .child_by_field_name("name")
+                .or_else(|| self.base.find_child_by_type(&column, "identifier"))
+            {
                 return Some(helpers::normalize_sql_identifier(
-                    &self.base.get_node_text(&name_node),
+                    &self.base.get_node_text(&name),
                 ));
             }
         }
@@ -193,39 +209,6 @@ impl SqlExtractor {
             }
             _ => None,
         }
-    }
-
-    fn find_ancestor<'a>(
-        &self,
-        node: &tree_sitter::Node<'a>,
-        kind: &str,
-    ) -> Option<tree_sitter::Node<'a>> {
-        let mut current = node.parent();
-        while let Some(parent) = current {
-            if parent.kind() == kind {
-                return Some(parent);
-            }
-            current = parent.parent();
-        }
-        None
-    }
-
-    fn literal_is_in_default_clause(&self, node: &tree_sitter::Node) -> bool {
-        let column_def = self.find_ancestor(node, "column_definition");
-        let Some(column_def) = column_def else {
-            return false;
-        };
-        let mut cursor = column_def.walk();
-        let mut saw_default = false;
-        for child in column_def.children(&mut cursor) {
-            if child.kind() == "keyword_default" {
-                saw_default = true;
-            }
-            if descendant_contains(child, *node) {
-                return saw_default;
-            }
-        }
-        false
     }
 
     fn decode_sql_string_literal(&self, node: &tree_sitter::Node) -> Option<String> {
@@ -302,8 +285,16 @@ impl SqlExtractor {
     /// Extract all identifier usages (function calls, member access, etc.)
     pub fn extract_identifiers(&mut self, tree: &Tree, symbols: &[Symbol]) -> Vec<Identifier> {
         let containing_symbols = self.base.containing_symbol_index(symbols);
+        self.is_tsql = helpers::is_tsql(&self.base.content);
         self.routine_variables = identifiers::routine_variables(symbols);
-        self.walk_tree_for_identifiers(tree.root_node(), &containing_symbols, 0);
+        let scopes = aliases::QueryScopes::from_tree(&self.base, tree.root_node());
+        self.walk_tree_for_identifiers(
+            tree.root_node(),
+            &containing_symbols,
+            &scopes,
+            identifiers::Surroundings::ROOT,
+            0,
+        );
         self.base.identifiers.clone()
     }
 
@@ -326,6 +317,9 @@ impl SqlExtractor {
             "create_table" => {
                 symbol = schemas::extract_table_definition(&mut self.base, node, parent_id);
             }
+            "create_virtual_table" => {
+                symbol = schemas::extract_virtual_table(&mut self.base, node, parent_id);
+            }
             "create_procedure"
             | "create_function"
             | "create_function_statement"
@@ -338,14 +332,22 @@ impl SqlExtractor {
                     pgtap_context,
                 );
             }
-            "create_view" | "create_materialized_view" => {
+            "create_view" | "create_materialized_view" | "alter_view"
+                if self
+                    .base
+                    .find_child_by_type(&node, "create_query")
+                    .is_some() =>
+            {
                 symbol = schemas::extract_view(&mut self.base, node, parent_id);
             }
             "create_index" => {
                 symbol = schemas::extract_index(&mut self.base, node, parent_id);
             }
-            "create_trigger" => {
+            "create_trigger" | "alter_trigger" => {
                 symbol = schemas::extract_trigger(&mut self.base, node, parent_id);
+            }
+            "create_event" => {
+                symbol = schemas::extract_event(&mut self.base, node, parent_id);
             }
             "cte" => {
                 symbol = schemas::extract_cte(&mut self.base, node, parent_id);
@@ -367,6 +369,16 @@ impl SqlExtractor {
             }
             "select" if views::alias_owner_kind(node) == Some("cte") => {
                 self.extract_select_aliases(node, symbols, parent_id);
+            }
+            "raw_statement" => {
+                let text = self.base.get_node_text(&node);
+                routines::extract_aggregates_from_text(
+                    &text,
+                    &mut self.base,
+                    &node,
+                    symbols,
+                    parent_id,
+                );
             }
             "ERROR" => {
                 // Remember symbol count before extraction
@@ -418,7 +430,23 @@ impl SqlExtractor {
                         &symbol.id,
                     );
                 }
-                "create_view" | "create_materialized_view" => {
+                "create_virtual_table" => {
+                    schemas::extract_virtual_table_columns(
+                        &mut self.base,
+                        node,
+                        symbols,
+                        &symbol.id,
+                    );
+                }
+                "create_type" => {
+                    constraints::extract_table_columns(
+                        &mut self.base,
+                        node,
+                        symbols,
+                        Some(&symbol.id),
+                    );
+                }
+                "create_view" | "create_materialized_view" | "alter_view" => {
                     self.extract_view_columns(node, symbols, &symbol.id);
                 }
                 "ERROR" => {
@@ -469,6 +497,9 @@ impl SqlExtractor {
                     );
                     routines::extract_declare_variables(&mut self.base, node, symbols, &symbol.id);
                 }
+                "create_trigger" | "alter_trigger" | "create_event" => {
+                    routines::extract_declare_variables(&mut self.base, node, symbols, &symbol.id);
+                }
                 _ => {}
             }
 
@@ -509,30 +540,24 @@ fn record_declared_schema(base: &BaseExtractor, node: tree_sitter::Node, symbol:
     );
 }
 
-fn descendant_contains(ancestor: tree_sitter::Node, target: tree_sitter::Node) -> bool {
-    descendant_contains_with_depth(ancestor, target, 0)
-}
-
-fn descendant_contains_with_depth(
-    ancestor: tree_sitter::Node,
-    target: tree_sitter::Node,
-    depth: u32,
-) -> bool {
-    if !should_visit_tree_depth(depth) {
-        return false;
-    }
-
-    if ancestor.id() == target.id() {
-        return true;
-    }
-    let Some(child_depth) = child_tree_depth(depth) else {
-        return false;
-    };
-    let mut cursor = ancestor.walk();
-    for child in ancestor.children(&mut cursor) {
-        if descendant_contains_with_depth(child, target, child_depth) {
+fn literal_is_in_default_clause(column: tree_sitter::Node, literal: tree_sitter::Node) -> bool {
+    let mut holder = Some(column);
+    while let Some(node) = holder {
+        let mut cursor = node.walk();
+        let earlier: Vec<_> = node
+            .children(&mut cursor)
+            .take_while(|child| child.start_byte() <= literal.start_byte())
+            .collect();
+        if earlier
+            .iter()
+            .any(|child| child.kind() == "keyword_default")
+        {
             return true;
         }
+        holder = earlier
+            .last()
+            .copied()
+            .filter(|child| child.kind() == "named_column_constraint");
     }
     false
 }

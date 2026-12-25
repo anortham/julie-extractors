@@ -179,7 +179,7 @@
       "end_byte": 603,
       "body_span": null,
       "body_hash": null,
-      "signature": "int DEFAULT ( NOT NULL",
+      "signature": "int DEFAULT (NEXT VALUE FOR [Sequences].[CityID]) NOT NULL",
       "doc_comment": null,
       "visibility": "Public",
       "parent_key": "fixtures/extraction/sql/tsql_coverage_regressions/source.sql:Cities:19:0",
@@ -423,11 +423,11 @@
         "start_line": 12,
         "start_column": 19,
         "end_line": 17,
-        "end_column": 31,
+        "end_column": 1,
         "start_byte": 235,
-        "end_byte": 461
+        "end_byte": 431
       },
-      "body_hash": "630202b5dca5ea2bfc1a2e3bd8a50750",
+      "body_hash": "33c62783ecc2a9f1f441a5d0856ff173",
       "signature": "CREATE TABLE T (3 columns)",
       "doc_comment": null,
       "visibility": "Public",
@@ -736,7 +736,7 @@
       "target_key": null,
       "confidence": "1.000",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {

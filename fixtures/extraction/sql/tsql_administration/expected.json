@@ -662,7 +662,7 @@
       "confidence": "1.000",
       "receiver_type": "Connections",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -762,7 +762,7 @@
       "confidence": "1.000",
       "receiver_type": "Connections",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -802,7 +802,7 @@
       "confidence": "1.000",
       "receiver_type": "Connections",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -860,7 +860,7 @@
       "confidence": "1.000",
       "receiver_type": "Connections",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {
@@ -918,7 +918,7 @@
       "confidence": "1.000",
       "receiver_type": "Connections",
       "metadata": {
-        "access": "read"
+        "access": "write"
       }
     },
     {

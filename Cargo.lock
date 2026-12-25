@@ -1373,7 +1373,7 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter-sequel-tsql"
-version = "0.4.2-julie.2"
+version = "0.4.2-julie.3"
 dependencies = [
  "cc",
  "tree-sitter-language",

@@ -166,8 +166,8 @@ fn sql_view_trigger_query_and_transaction_metadata_are_correct() {
         .into_iter()
         .find(|fact| metadata_str(fact, "trigger_name") == Some("refresh_active_workers"))
         .expect("expected trigger fact");
-    assert_eq!(metadata_str(trigger, "timing"), Some("AFTER"));
-    assert_eq!(metadata_str(trigger, "event"), Some("INSERT"));
+    assert_eq!(metadata_str(trigger, "timing"), Some("after"));
+    assert_eq!(metadata_str(trigger, "event"), Some("insert"));
     assert_eq!(metadata_str(trigger, "target_table"), Some("workers"));
 
     let cte = facts_with_pattern(&results, "sql.cte.v1")
@@ -839,4 +839,35 @@ END;"#;
             .collect::<Vec<_>>(),
         [Some("begin"), Some("commit"), Some("rollback")]
     );
+}
+
+#[test]
+fn sql_select_clause_flags_stop_at_the_end_of_the_statement() {
+    let results = extract(
+        "SELECT a FROM t\nSELECT b FROM u WHERE b = 1 GROUP BY b ORDER BY b\nSELECT 1 ORDER BY 1\nSELECT c FROM (SELECT d FROM v WHERE d = 1) w\n",
+    );
+    let flags: Vec<_> = facts_with_pattern(&results, "sql.select_query.v1")
+        .iter()
+        .map(|fact| {
+            ["has_where", "has_group_by", "has_order_by"]
+                .map(|key| metadata_bool(fact, key).unwrap_or(false))
+        })
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            [false, false, false],
+            [true, true, true],
+            [false, false, true],
+            [false, false, false],
+            [true, false, false],
+        ]
+    );
+}
+
+#[test]
+fn sql_schema_qualified_index_fact_keeps_the_index_name() {
+    let results = extract("CREATE INDEX main.idx_a ON t (a);");
+    let facts = facts_with_pattern(&results, "sql.index_definition.v1");
+    assert_eq!(metadata_str(facts[0], "index_name"), Some("idx_a"));
 }

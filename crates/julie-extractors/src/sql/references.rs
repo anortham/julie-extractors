@@ -7,7 +7,10 @@
 //! relationship when the target is declared in this file, a structured pending
 //! relationship otherwise.
 
-use crate::base::{BaseExtractor, Relationship, RelationshipKind, Symbol, UnresolvedTarget};
+use crate::base::{
+    BaseExtractor, Relationship, RelationshipKind, Symbol, SymbolKind, UnresolvedTarget,
+};
+use crate::sql::aliases::QueryScopes;
 use crate::sql::helpers::normalize_sql_identifier;
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
 use serde_json::Value;
@@ -22,29 +25,77 @@ pub(super) enum ObjectReferenceRole {
 }
 
 /// What an `object_reference` names, judged by where it sits.
-pub(super) fn object_reference_role(node: Node) -> Option<ObjectReferenceRole> {
-    let parent = node.parent()?;
-    let previous = node.prev_named_sibling().map(|sibling| sibling.kind());
+pub(super) fn object_reference_role(node: Node, parent: Node) -> Option<ObjectReferenceRole> {
     match parent.kind() {
-        "relation" | "from" | "insert" | "create_index" => Some(ObjectReferenceRole::Table),
-        "invocation" | "execute_statement" => Some(ObjectReferenceRole::Call),
-        "statement" => {
-            let opener = parent.named_child(0)?.kind();
-            matches!(opener, "keyword_merge" | "keyword_truncate")
-                .then_some(ObjectReferenceRole::Table)
+        "relation"
+        | "from"
+        | "insert"
+        | "create_index"
+        | "like_clause"
+        | "refresh_statement"
+        | "bulk_insert_statement"
+        | "load_data_statement"
+        | "tsql_output_clause"
+        | "update_statistics_statement" => Some(ObjectReferenceRole::Table),
+        "create_table" => is_child_named(parent, "parent", node)
+            .or_else(|| is_child_named(parent, "template", node)),
+        "create_query" | "cursor_query" | "subquery" | "set_operation" => {
+            holds_child(parent, &["keyword_table"]).then_some(ObjectReferenceRole::Table)
         }
-        "create_trigger" => match previous? {
+        "table_action" => holds_child(
+            parent,
+            &["keyword_inherit", "keyword_partition", "keyword_switch"],
+        )
+        .then_some(ObjectReferenceRole::Table),
+        "toggle_trigger_statement" => is_child_named(parent, "table", node),
+        // `CAST(a AS xml).value(...)` calls a method of a value, not a routine.
+        "invocation" if parent.child_by_field_name("receiver").is_some() => None,
+        "invocation" | "execute_statement" => Some(ObjectReferenceRole::Call),
+        "statement" => holds_child(
+            parent,
+            &[
+                "keyword_merge",
+                "keyword_truncate",
+                "keyword_table",
+                "delete",
+            ],
+        )
+        .then_some(ObjectReferenceRole::Table),
+        "create_trigger" | "alter_trigger" => match node.prev_named_sibling()?.kind() {
             "keyword_on" => Some(ObjectReferenceRole::TriggerTarget),
             "keyword_function" | "keyword_procedure" => Some(ObjectReferenceRole::Call),
             _ => None,
         },
-        _ => None,
+        _ => returns_whole_table(node).then_some(ObjectReferenceRole::Table),
     }
 }
 
-/// `[database, schema, name]` parts of an object reference, outermost first.
+/// PL/pgSQL `RETURN QUERY TABLE orders`
+fn returns_whole_table(reference: Node) -> bool {
+    reference
+        .prev_sibling()
+        .filter(|table| table.kind() == "keyword_table")
+        .and_then(|table| table.prev_sibling())
+        .is_some_and(|query| query.kind() == "keyword_query")
+}
+
+fn holds_child(parent: Node, kinds: &[&str]) -> bool {
+    parent
+        .named_children(&mut parent.walk())
+        .any(|child| kinds.contains(&child.kind()))
+}
+
+fn is_child_named(parent: Node, field: &str, node: Node) -> Option<ObjectReferenceRole> {
+    parent
+        .child_by_field_name(field)
+        .is_some_and(|child| child.id() == node.id())
+        .then_some(ObjectReferenceRole::Table)
+}
+
+/// `[server, database, schema, name]` parts of an object reference, outermost
+/// first.
 pub(super) fn object_reference_parts(base: &BaseExtractor, node: Node) -> Vec<String> {
-    let mut parts = ["database", "schema", "name"]
+    let mut parts = ["server", "database", "schema", "name"]
         .into_iter()
         .filter_map(|field| node.child_by_field_name(field))
         .map(|part| normalize_sql_identifier(&base.get_node_text(&part)))
@@ -105,12 +156,15 @@ pub(super) fn extract_object_reference_relationships(
     symbols: &[Symbol],
     relationships: &mut Vec<Relationship>,
 ) {
-    visit(base, root, symbols, relationships, 0);
+    let scopes = QueryScopes::from_tree(base, root);
+    visit(base, root, None, &scopes, symbols, relationships, 0);
 }
 
 fn visit(
     base: &mut BaseExtractor,
     node: Node,
+    parent: Option<Node>,
+    scopes: &QueryScopes,
     symbols: &[Symbol],
     relationships: &mut Vec<Relationship>,
     depth: u32,
@@ -119,22 +173,68 @@ fn visit(
         return;
     }
     if node.kind() == "object_reference"
-        && let Some(role) = object_reference_role(node)
+        && !scopes.names_written_alias(node)
+        && let Some(role) = parent.and_then(|parent| object_reference_role(node, parent))
     {
-        record_reference(base, node, role, symbols, relationships);
+        let parts = object_reference_parts(base, node);
+        record_reference(base, node, parts, role, symbols, relationships);
+    }
+    if node.kind() == "field" && scopes.names_created_table(node) {
+        let parts = created_table_parts(base, node);
+        if !is_routine_variable(symbols, node, &parts) {
+            let role = ObjectReferenceRole::Table;
+            record_reference(base, node, parts, role, symbols, relationships);
+        }
     }
     let Some(child_depth) = child_tree_depth(depth) else {
         return;
     };
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        visit(base, child, symbols, relationships, child_depth);
+        visit(
+            base,
+            child,
+            Some(node),
+            scopes,
+            symbols,
+            relationships,
+            child_depth,
+        );
     }
+}
+
+/// The parts of the table name in `SELECT ... INTO schema.name`, which the
+/// grammar reads as a column.
+fn created_table_parts(base: &BaseExtractor, field: Node) -> Vec<String> {
+    let mut parts = field
+        .named_children(&mut field.walk())
+        .find(|child| child.kind() == "object_reference")
+        .map(|qualifier| object_reference_parts(base, qualifier))
+        .unwrap_or_default();
+    if let Some(name) = field.child_by_field_name("name") {
+        parts.push(normalize_sql_identifier(&base.get_node_text(&name)));
+    }
+    parts
+}
+
+/// `SELECT ... INTO total` fills a variable when the routine declares it.
+fn is_routine_variable(symbols: &[Symbol], node: Node, parts: &[String]) -> bool {
+    let [name] = parts else {
+        return false;
+    };
+    owning_object(symbols, node).is_some_and(|owner| {
+        symbols.iter().any(|symbol| {
+            symbol.kind == SymbolKind::Variable
+                && symbol.parent_id.as_ref() == Some(&owner.id)
+                && symbol.name.eq_ignore_ascii_case(name)
+        })
+    })
 }
 
 fn record_reference(
     base: &mut BaseExtractor,
     node: Node,
+    parts: Vec<String>,
     role: ObjectReferenceRole,
     symbols: &[Symbol],
     relationships: &mut Vec<Relationship>,
@@ -142,7 +242,6 @@ fn record_reference(
     let Some(owner) = owning_object(symbols, node) else {
         return;
     };
-    let parts = object_reference_parts(base, node);
     let Some(terminal_name) = parts.last().cloned() else {
         return;
     };
@@ -233,7 +332,7 @@ fn table_relationship_type(owner: &Symbol, role: ObjectReferenceRole) -> &'stati
     }
 }
 
-/// The innermost routine, view, trigger, index, or table whose span holds
+/// The innermost routine, view, trigger, event, index, or table whose span holds
 /// `node`.
 fn owning_object<'a>(symbols: &'a [Symbol], node: Node) -> Option<&'a Symbol> {
     let (start, end) = (node.start_byte() as u32, node.end_byte() as u32);
@@ -243,6 +342,7 @@ fn owning_object<'a>(symbols: &'a [Symbol], node: Node) -> Option<&'a Symbol> {
             (is_routine(symbol)
                 || is_table_like(symbol)
                 || metadata_flag(symbol, "isTrigger")
+                || metadata_flag(symbol, "isEvent")
                 || metadata_flag(symbol, "isIndex"))
                 && !metadata_flag(symbol, "isCte")
                 && symbol.start_byte <= start

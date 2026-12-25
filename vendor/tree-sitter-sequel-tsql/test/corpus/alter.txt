@@ -758,8 +758,7 @@ col2 VARCHAR(255) NOT NULL DEFAULT('EMPTY');
           (keyword_not)
           (keyword_null)
           (keyword_default)
-          (list
-            (literal))))
+          (literal)))
       (add_column
         (column_definition
           (identifier)
@@ -769,8 +768,7 @@ col2 VARCHAR(255) NOT NULL DEFAULT('EMPTY');
           (keyword_not)
           (keyword_null)
           (keyword_default)
-          (list
-            (literal)))))))
+          (literal))))))
 
 ================================================================================
 Alter schema rename
@@ -823,7 +821,8 @@ ALTER INDEX IF EXISTS myindex RENAME TO my_index
       (keyword_index)
       (keyword_if)
       (keyword_exists)
-      (identifier)
+      (object_reference
+        (identifier))
       (rename_object
         (keyword_rename)
         (keyword_to)
@@ -845,7 +844,8 @@ ALTER INDEX distributors RESET (fillfactor);
     (alter_index
       (keyword_alter)
       (keyword_index)
-      (identifier)
+      (object_reference
+        (identifier))
       (keyword_set)
       (identifier)
       (literal)))
@@ -853,7 +853,8 @@ ALTER INDEX distributors RESET (fillfactor);
     (alter_index
       (keyword_alter)
       (keyword_index)
-      (identifier)
+      (object_reference
+        (identifier))
       (keyword_set)
       (keyword_tablespace)
       (identifier)))
@@ -861,7 +862,8 @@ ALTER INDEX distributors RESET (fillfactor);
     (alter_index
       (keyword_alter)
       (keyword_index)
-      (identifier)
+      (object_reference
+        (identifier))
       (keyword_reset)
       (identifier))))
 
@@ -878,7 +880,8 @@ ALTER INDEX coord_idx ALTER COLUMN 3 SET STATISTICS 1000;
     (alter_index
       (keyword_alter)
       (keyword_index)
-      (identifier)
+      (object_reference
+        (identifier))
       (keyword_alter)
       (keyword_column)
       (literal)
@@ -901,7 +904,8 @@ ALTER INDEX distributors RESET (fillfactor);
     (alter_index
       (keyword_alter)
       (keyword_index)
-      (identifier)
+      (object_reference
+        (identifier))
       (keyword_set)
       (identifier)
       (literal)))
@@ -909,7 +913,8 @@ ALTER INDEX distributors RESET (fillfactor);
     (alter_index
       (keyword_alter)
       (keyword_index)
-      (identifier)
+      (object_reference
+        (identifier))
       (keyword_set)
       (keyword_tablespace)
       (identifier)))
@@ -917,7 +922,8 @@ ALTER INDEX distributors RESET (fillfactor);
     (alter_index
       (keyword_alter)
       (keyword_index)
-      (identifier)
+      (object_reference
+        (identifier))
       (keyword_reset)
       (identifier))))
 

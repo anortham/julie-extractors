@@ -32,8 +32,11 @@ static ERROR_FUNCTION_SIGNATURE_RE: LazyLock<Regex> = LazyLock::new(|| {
 static ERROR_FUNCTION_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([a-zA-Z_][a-zA-Z0-9_]*)").unwrap()
 });
-static ERROR_AGGREGATE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"CREATE\s+AGGREGATE\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(([^)]*)\)").unwrap()
+static AGGREGATE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?i)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?AGGREGATE\s+(?:[\w"]+\.)?"?([a-z_]\w*)"?\s*\(([^)]*)\)"#,
+    )
+    .unwrap()
 });
 static ERROR_PARAMETER_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(IN|OUT|INOUT)?\s*([a-zA-Z_][a-zA-Z0-9_]*)\s+(BIGINT|INT|VARCHAR|DECIMAL|DATE|BOOLEAN|TEXT|JSONB)").unwrap()
@@ -212,6 +215,7 @@ pub(super) fn extract_procedure_signature(base: &BaseExtractor, node: &Node) -> 
         .into_iter()
         .chain(base.find_nodes_by_type(node, "function_schema_binding"))
         .chain(base.find_nodes_by_type(node, "function_native_compilation"))
+        .chain(base.find_nodes_by_type(node, "function_option"))
         .collect::<Vec<_>>();
     declaration_options.sort_by_key(|option| option.start_byte());
     for option in declaration_options {
@@ -295,8 +299,8 @@ pub(super) fn extract_parameters_from_routine_node(
 }
 
 /// Extract declared variables from a function or procedure body: PL/pgSQL
-/// `function_declaration` nodes and T-SQL/MySQL `var_declaration` nodes, one
-/// symbol per declaration. A routine recovered from an ERROR node has no
+/// `function_declaration` nodes, T-SQL/MySQL `var_declaration` nodes, and T-SQL
+/// cursors, one symbol per declaration. A routine recovered from an ERROR node has no
 /// declaration nodes, so its text is scanned instead.
 pub(super) fn extract_declare_variables(
     base: &mut BaseExtractor,
@@ -308,18 +312,33 @@ pub(super) fn extract_declare_variables(
         .find_nodes_by_type(&function_node, "function_declaration")
         .into_iter()
         .chain(base.find_nodes_by_type(&function_node, "var_declaration"))
+        .chain(base.find_nodes_by_type(&function_node, "declare_cursor_statement"))
         .collect::<Vec<_>>();
     for declaration in &declarations {
-        let Some(name_node) = base.find_child_by_type(declaration, "identifier") else {
-            continue;
-        };
-        let name = normalize_sql_identifier(&base.get_node_text(&name_node));
+        let names = super::types::declared_name_nodes(*declaration);
         let declared_type = super::types::named_declaration_type(base, *declaration);
-        let signature = match declared_type {
-            Some(declared_type) => format!("DECLARE {name} {declared_type}"),
-            None => format!("DECLARE {name}"),
-        };
-        push_declared_variable(base, declaration, name, signature, symbols, parent_id);
+        for name_node in names {
+            let name = normalize_sql_identifier(&base.get_node_text(&name_node));
+            let signature = match &declared_type {
+                Some(declared_type)
+                    if base
+                        .find_child_by_type(declaration, "keyword_constant")
+                        .is_some() =>
+                {
+                    format!("DECLARE {name} CONSTANT {declared_type}")
+                }
+                Some(declared_type) => format!("DECLARE {name} {declared_type}"),
+                None if base
+                    .find_child_by_type(declaration, "keyword_alias")
+                    .is_some() =>
+                {
+                    let text = base.get_node_text(declaration);
+                    format!("DECLARE {}", text.trim_end_matches(';').trim())
+                }
+                None => format!("DECLARE {name}"),
+            };
+            push_declared_variable(base, declaration, name, signature, symbols, parent_id);
+        }
     }
     if !declarations.is_empty() || function_node.kind() != "ERROR" {
         return;
@@ -489,15 +508,16 @@ pub(super) fn extract_functions_from_error(
     }
 }
 
-/// Extract aggregate functions from ERROR node text
-pub(super) fn extract_aggregates_from_error(
-    error_text: &str,
+/// Extract the aggregate function that `CREATE AGGREGATE` declares. The
+/// grammar keeps the statement as raw text, and `node` can also be an ERROR.
+pub(super) fn extract_aggregates_from_text(
+    text: &str,
     base: &mut BaseExtractor,
     node: &Node,
     symbols: &mut Vec<Symbol>,
     parent_id: Option<&str>,
 ) {
-    if let Some(captures) = ERROR_AGGREGATE_RE.captures(error_text)
+    if let Some(captures) = AGGREGATE_RE.captures(text)
         && let Some(aggregate_name) = captures.get(1)
     {
         let name = aggregate_name.as_str().to_string();
@@ -507,10 +527,12 @@ pub(super) fn extract_aggregates_from_error(
 
         let mut metadata = HashMap::new();
         metadata.insert("isAggregate".to_string(), serde_json::Value::Bool(true));
-        metadata.insert(
-            "extractedFromError".to_string(),
-            serde_json::Value::Bool(true),
-        );
+        if node.kind() == "ERROR" {
+            metadata.insert(
+                "extractedFromError".to_string(),
+                serde_json::Value::Bool(true),
+            );
+        }
 
         let options = SymbolOptions {
             signature: Some(signature),

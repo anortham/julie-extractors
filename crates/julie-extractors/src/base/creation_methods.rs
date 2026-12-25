@@ -206,6 +206,30 @@ impl BaseExtractor {
         self.push_identifier(node, name, kind, containing_symbol_id, None, Some(metadata))
     }
 
+    /// Create an identifier whose read or write access the walk already knows.
+    pub(crate) fn create_identifier_with_access(
+        &mut self,
+        node: &Node,
+        name: String,
+        kind: IdentifierKind,
+        containing_symbol_id: Option<String>,
+        receiver_type: Option<String>,
+        access: variable_access::Access,
+    ) -> Identifier {
+        let metadata = HashMap::from([(
+            "access".to_string(),
+            serde_json::Value::String(access.as_str().to_string()),
+        )]);
+        self.push_identifier(
+            node,
+            name,
+            kind,
+            containing_symbol_id,
+            receiver_type,
+            Some(metadata),
+        )
+    }
+
     fn push_identifier(
         &mut self,
         node: &Node,

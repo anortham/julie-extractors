@@ -3,7 +3,7 @@
 This crate is based on `tree-sitter-sequel-tsql` 0.4.2 from
 `anortham/tree-sitter-sql`, upstream commit
 `63ea933e464813d01cab5d7febcb0f77409c247b` (MIT license). The local crate
-version `0.4.2-julie.2` identifies the grammar corrections maintained here.
+version `0.4.2-julie.3` identifies the grammar corrections maintained here.
 
 The Rust build script is formatted with the workspace's Rust toolchain; this
 does not change the grammar, generated parser, or scanner.
@@ -32,15 +32,77 @@ Version `0.4.2-julie.2` adds these forms:
 - `IF` statements inside an open `BEGIN TRANSACTION`, and a `;` after the
   `END` of an `IF` block
 
-The corrections are maintained in `grammar.js`; `src/grammar.json`,
-`src/node-types.json`, `src/parser.c`, and `src/scanner.c` are generated inputs
-for consumer builds.
+Version `0.4.2-julie.3` adds these forms:
+
+- scripts without semicolons, `GO` lines with a repeat count, labels and `GOTO`
+- `IF ... ELSE`, `WHILE`, `BEGIN TRY ... BEGIN CATCH`, `THROW`, `RAISERROR`,
+  `WAITFOR`, `PRINT`, cursors and procedures without `BEGIN`
+- table hints, query options, `OUTPUT`, `CROSS APPLY`, `PIVOT`, `TOP`, table
+  variables, temporary tables, `CREATE TRIGGER ... ON ... AFTER`
+- PL/pgSQL blocks: `DECLARE`, `IF`, `CASE`, loops, `RAISE`, `PERFORM`,
+  `EXECUTE ... INTO`, `GET DIAGNOSTICS` and `EXCEPTION` handlers
+- `DO`, `CALL`, `LOCK TABLE`, `SELECT` without a `FROM` clause but with
+  `ORDER BY` or `LIMIT`, and interval arithmetic in a `DEFAULT`
+- SQLite `CREATE VIRTUAL TABLE`, `ATTACH`, `INSERT OR IGNORE`, `STRICT`,
+  `WITHOUT ROWID`, and columns without a type
+- queries: `LATERAL`, `NATURAL JOIN`, joins in parentheses, `QUALIFY`,
+  `GROUPING SETS`, row locks, `FETCH FIRST`, `LIMIT a, b`, `WITH ORDINALITY`,
+  typed column lists and `OPENJSON ... WITH`
+- transactions: `SAVEPOINT`, `RELEASE`, `ROLLBACK TO`, `START TRANSACTION` and
+  the SQLite `BEGIN` modes
+- MySQL: compound statements in routine bodies, single-statement triggers,
+  routine characteristics, partitions, `SET` types and `REGEXP`
+- PostgreSQL: domains, `PARTITION OF`, `LIKE` tables, identity columns, foreign
+  tables, default privileges and `COPY` options
+- T-SQL administration: `DBCC`, `KILL`, `BULK INSERT`, `UPDATE STATISTICS`,
+  synonyms, logins, columnstore and full-text indexes
+- many more `ALTER TABLE`, `ALTER INDEX` and `ALTER ROUTINE` actions
+- client lines: `DELIMITER`, sqlcmd commands and variables, psql commands and
+  variables
+- `VALUES` and `TABLE` queries, `FOR SYSTEM_TIME`, `TABLESAMPLE`,
+  `IGNORE NULLS`, `MATCH ... AGAINST`, named arguments and compound assignments
+- `CREATE EVENT`, inline indexes, `CREATE TABLE ... SELECT`, `#` comments,
+  `INTO` at the end of a query, `INTO OUTFILE`, and methods of a value such as
+  `CAST(a AS xml).value(...)`
+
+`UPDATE statistics s SET ...` updates a table with that name. The parser tries
+both meanings and prefers the table when a `SET` clause follows.
+
+`docs/languages/sql.md` in this repository lists the forms that do not parse.
+
+## Statement ends
+
+The external scanner finds the end of a statement. It emits a hidden token
+with no width, `_statement_end`, when the next word starts a statement, and
+before `;`, `)`, `GO`, the closing dollar tag and the end of the file. So each
+statement has one following token in every context, and all contexts share the
+parser states of a statement. An optional `;` in each context copied those
+states, and the generator then needed more than 23 GB. See
+`docs/decisions/2026-12-24-sql-statement-end-token.md` in this repository.
+
+The scanner reads the `LANGUAGE` clause of a routine. A dollar-quoted body in a
+language other than SQL or PL/pgSQL is one string. Without a clause, the first
+word of the body decides. Block comments are external because they nest.
+
+After a syntax error the scanner emits `_statement_end` before the next
+statement, so the parser keeps the statement that it read before the error.
+
+The corrections are maintained in `grammar.js` and `src/scanner.c`.
+`src/grammar.json`, `src/node-types.json` and `src/parser.c` are generated.
 
 Regenerate the parser with tree-sitter CLI 0.26.11 from this directory:
 
 ```sh
 tree-sitter generate
 ```
+
+This takes about 6 minutes and 12.3 GB. Run one generation at a time, and no
+other build beside it.
+
+The parse table can hold 65,535 action entries, and this version uses 65,128.
+Count them after each generation: the last index in `ts_parse_actions` in
+`src/parser.c` must stay below the limit. The decision document above gives the
+ways to add a form without new entries.
 
 The consumer build uses the checked-in C parser and scanner and does not require
 the tree-sitter CLI. The upstream MIT license is preserved in `LICENSE`.

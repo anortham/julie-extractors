@@ -49,10 +49,11 @@ pub(super) fn extract_relationships_internal(
         // Inline REFERENCES on a column definition: tree-sitter-sequel does
         // not wrap the references in a dedicated `references_clause` node — it
         // attaches `keyword_references` + `object_reference` directly under
-        // `column_definition`. Phase 3.1 needs to catch this shape so that
+        // `column_definition`, or under `named_column_constraint` when the
+        // constraint has a name. Phase 3.1 needs to catch this shape so that
         // cross-schema FKs (e.g., `REFERENCES other_schema.users(id)`) emit
         // structured pending relationships.
-        "column_definition"
+        "column_definition" | "named_column_constraint"
             if base
                 .find_child_by_type(&node, "keyword_references")
                 .is_some() =>
@@ -228,7 +229,13 @@ fn table_symbol_from_relation<'a>(
     relation_node: Node,
     symbols: &'a [Symbol],
 ) -> Option<(&'a Symbol, String)> {
-    let object_reference = first_child_by_kind(relation_node, "object_reference")?;
+    let mut relation = relation_node;
+    let object_reference = loop {
+        match first_child_by_kind(relation, "object_reference") {
+            Some(reference) => break reference,
+            None => relation = first_child_by_kind(relation, "relation")?,
+        }
+    };
     let table_name = object_reference_name(base, object_reference)?;
     let table_symbol = symbols
         .iter()
@@ -241,26 +248,19 @@ fn object_reference_name(base: &BaseExtractor, object_reference: Node) -> Option
     super::references::object_reference_parts(base, object_reference).pop()
 }
 
-fn enclosing_from_node(mut node: Node) -> Option<Node> {
-    while let Some(parent) = node.parent() {
-        if parent.kind() == "from" {
-            return Some(parent);
-        }
-        node = parent;
-    }
-    None
-}
-
 pub(super) fn extract_join_relationships(
     base: &mut BaseExtractor,
     node: Node,
     symbols: &[Symbol],
     relationships: &mut Vec<Relationship>,
 ) {
-    let Some(from_node) = enclosing_from_node(node) else {
+    let Some(sources) = node
+        .parent()
+        .filter(|parent| matches!(parent.kind(), "from" | "relation"))
+    else {
         return;
     };
-    let Some(source_relation) = first_child_by_kind(from_node, "relation") else {
+    let Some(source_relation) = first_child_by_kind(sources, "relation") else {
         return;
     };
     let Some((source_symbol, _source_table_name)) =

@@ -50,4 +50,49 @@ $$ LANGUAGE plpgsql;
         assert_eq!(type_of("get_user_count"), ("INTEGER", false));
         assert_eq!(type_of("users"), ("TABLE", true));
     }
+
+    #[test]
+    fn declared_types_keep_size_array_suffix_and_anchor() {
+        let code = "CREATE TABLE [dbo].[s] ([code] [varchar](32) COLLATE Latin1_General_BIN2 NOT NULL, tags TEXT[], [ids] [dbo].[OrderList], total \"numeric\"(9, 2));
+CREATE TYPE dbo.id_table AS TABLE (id decimal(9, 2) NOT NULL);
+CREATE TYPE pair AS (left_id int, label varchar(5));
+CREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$ DECLARE r s%ROWTYPE; c s.code%TYPE; BEGIN RETURN 1; END; $$;";
+        let results =
+            crate::pipeline::extract_canonical("source.sql", code, std::path::Path::new("/repo"))
+                .expect("SQL extraction should succeed");
+        let declared = |name: &str| {
+            let symbol = results
+                .symbols
+                .iter()
+                .find(|symbol| symbol.name == name)
+                .unwrap_or_else(|| panic!("missing symbol {name}"));
+            results
+                .types
+                .get(&symbol.id)
+                .unwrap_or_else(|| panic!("no type for {symbol:?}"))
+                .metadata
+                .as_ref()
+                .and_then(|metadata| metadata["declared"].as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| results.types[&symbol.id].resolved_type.clone())
+        };
+        assert_eq!(declared("code"), "[varchar](32)");
+        assert_eq!(declared("tags"), "TEXT[]");
+        assert_eq!(declared("id"), "decimal(9, 2)");
+        assert_eq!(declared("left_id"), "int");
+        assert_eq!(declared("label"), "varchar(5)");
+        assert_eq!(declared("r"), "s%ROWTYPE");
+        assert_eq!(declared("c"), "s.code%TYPE");
+        let resolved = |name: &str| {
+            let symbol = results.symbols.iter().find(|symbol| symbol.name == name);
+            results.types[&symbol.expect("symbol exists").id]
+                .resolved_type
+                .as_str()
+        };
+        assert_eq!(resolved("code"), "varchar");
+        assert_eq!(resolved("tags"), "TEXT");
+        assert_eq!(resolved("ids"), "dbo.OrderList");
+        assert_eq!(resolved("total"), "numeric");
+        assert_eq!(resolved("r"), "s");
+    }
 }

@@ -48,6 +48,9 @@ pub(crate) fn infer_body_span(
             if STRUCTURAL_BODY_LANGUAGES.contains(&language) {
                 return None;
             }
+            if language == "sql" {
+                return sql_text_body_span(content, line_starts, declaration_span);
+            }
             infer_body_span_from_span_with_line_starts(content, line_starts, declaration_span)
         })
 }
@@ -387,6 +390,22 @@ fn infer_body_span_from_span_with_line_starts(
     brace_body_span(content, line_starts, declaration_span, source)
         .or_else(|| html_body_span(content, line_starts, declaration_span, source))
         .or_else(|| parenthesized_body_span(content, line_starts, declaration_span, source))
+        .or_else(|| sql_as_body_span(content, line_starts, declaration_span, source))
+        .or_else(|| keyword_body_span(content, line_starts, declaration_span, source))
+}
+
+/// SQL has no brace or tag bodies: a `{` is part of a string, as in
+/// `DEFAULT '{}'`.
+fn sql_text_body_span(
+    content: &str,
+    line_starts: &[usize],
+    declaration_span: NormalizedSpan,
+) -> Option<BodySpan> {
+    let start = declaration_span.start_byte as usize;
+    let end = declaration_span.end_byte as usize;
+    let source = content.get(start..end)?;
+
+    parenthesized_body_span(content, line_starts, declaration_span, source)
         .or_else(|| sql_as_body_span(content, line_starts, declaration_span, source))
         .or_else(|| keyword_body_span(content, line_starts, declaration_span, source))
 }

@@ -1,0 +1,269 @@
+================================================================================
+SQLite AUTOINCREMENT
+================================================================================
+
+CREATE TABLE u (id INTEGER PRIMARY KEY AUTOINCREMENT, n TEXT UNIQUE NOT NULL, FOREIGN KEY (n) REFERENCES v (id));
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))
+          (keyword_primary)
+          (keyword_key)
+          (keyword_auto_increment))
+        (column_definition
+          (identifier)
+          (keyword_text)
+          (keyword_unique)
+          (keyword_not)
+          (keyword_null))
+        (constraints
+          (constraint
+            (keyword_foreign)
+            (keyword_key)
+            (ordered_columns
+              (column
+                (identifier)))
+            (keyword_references)
+            (object_reference
+              (identifier))
+            (identifier)))))))
+
+================================================================================
+SQLite conflict clauses
+================================================================================
+
+INSERT OR IGNORE INTO t VALUES (1);
+INSERT OR REPLACE INTO t (a) VALUES (1);
+INSERT OR ABORT INTO t (a) VALUES (1);
+UPDATE OR IGNORE t SET a = 1;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_or)
+      (keyword_ignore)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (keyword_values)
+      (list
+        (literal))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_or)
+      (keyword_replace)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (list
+        (column
+          (identifier)))
+      (keyword_values)
+      (list
+        (literal))))
+  (statement
+    (insert
+      (keyword_insert)
+      (keyword_or)
+      (keyword_abort)
+      (keyword_into)
+      (object_reference
+        (identifier))
+      (list
+        (column
+          (identifier)))
+      (keyword_values)
+      (list
+        (literal))))
+  (statement
+    (update
+      (keyword_update)
+      (keyword_or)
+      (keyword_ignore)
+      (relation
+        (object_reference
+          (identifier)))
+      (keyword_set)
+      (assignment
+        (field
+          (identifier))
+        (literal)))))
+
+================================================================================
+SQLite table options and PRAGMA
+================================================================================
+
+CREATE TABLE t (a TEXT PRIMARY KEY, b REAL) WITHOUT ROWID;
+CREATE TABLE t2 (a INTEGER) STRICT;
+PRAGMA foreign_keys = ON;
+PRAGMA user_version;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (keyword_text)
+          (keyword_primary)
+          (keyword_key))
+        (column_definition
+          (identifier)
+          (double
+            (keyword_real))))
+      (keyword_without)
+      (keyword_rowid)))
+  (statement
+    (create_table
+      (keyword_create)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (column_definitions
+        (column_definition
+          (identifier)
+          (int
+            (keyword_int))))
+      (keyword_strict)))
+  (statement
+    (pragma_statement
+      (keyword_pragma)
+      (object_reference
+        (identifier))
+      (keyword_on)))
+  (statement
+    (pragma_statement
+      (keyword_pragma)
+      (object_reference
+        (identifier)))))
+
+================================================================================
+SQLite virtual table and ATTACH
+================================================================================
+
+CREATE VIRTUAL TABLE f USING fts5(a, b, tokenize='porter');
+ATTACH DATABASE 'x' AS y;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_virtual_table
+      (keyword_create)
+      (keyword_virtual)
+      (keyword_table)
+      (object_reference
+        (identifier))
+      (keyword_using)
+      (identifier)
+      (module_argument
+        (identifier))
+      (module_argument
+        (identifier))
+      (module_argument
+        (identifier)
+        (literal))))
+  (statement
+    (attach_statement
+      (keyword_attach)
+      (keyword_database)
+      (literal)
+      (keyword_as)
+      (identifier))))
+
+================================================================================
+SQLite trigger
+================================================================================
+
+CREATE TRIGGER IF NOT EXISTS r AFTER UPDATE OF a, b ON t FOR EACH ROW WHEN NEW.id > 0 BEGIN UPDATE t SET a = 1 WHERE id = NEW.id; DELETE FROM u WHERE id = OLD.id; END;
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (create_trigger
+      (keyword_create)
+      (keyword_trigger)
+      (keyword_if)
+      (keyword_not)
+      (keyword_exists)
+      (object_reference
+        (identifier))
+      (keyword_after)
+      (keyword_update)
+      (keyword_of)
+      (identifier)
+      (identifier)
+      (keyword_on)
+      (object_reference
+        (identifier))
+      (keyword_for)
+      (keyword_each)
+      (keyword_row)
+      (keyword_when)
+      (binary_expression
+        (field
+          (object_reference
+            (identifier))
+          (identifier))
+        (literal))
+      (function_body
+        (keyword_begin)
+        (statement
+          (update
+            (keyword_update)
+            (relation
+              (object_reference
+                (identifier)))
+            (keyword_set)
+            (assignment
+              (field
+                (identifier))
+              (literal))
+            (where
+              (keyword_where)
+              (binary_expression
+                (field
+                  (identifier))
+                (field
+                  (object_reference
+                    (identifier))
+                  (identifier))))))
+        (statement
+          (delete
+            (keyword_delete))
+          (from
+            (keyword_from)
+            (object_reference
+              (identifier))
+            (where
+              (keyword_where)
+              (binary_expression
+                (field
+                  (identifier))
+                (field
+                  (object_reference
+                    (identifier))
+                  (identifier))))))
+        (keyword_end)))))

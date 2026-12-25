@@ -67,6 +67,30 @@
       "semantic_group": null,
       "confidence": null,
       "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/return_types/source.sql:x:1:23",
+      "name": "x",
+      "kind": "field",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/return_types/source.sql",
+      "start_line": 1,
+      "start_column": 23,
+      "end_line": 1,
+      "end_column": 28,
+      "start_byte": 23,
+      "end_byte": 28,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "int",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/return_types/source.sql:result:1:0",
+      "metadata": {},
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
     }
   ],
   "relationships": [],
@@ -167,6 +191,15 @@
       "is_inferred": false,
       "language": "sql",
       "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/return_types/source.sql:x:1:23",
+      "resolved_type": "int",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
     }
   ],
   "parse_diagnostics": [],
@@ -177,7 +210,7 @@
       "node_kind": "column_definition",
       "language": "sql",
       "file_path": "fixtures/extraction/sql/return_types/source.sql",
-      "containing_key": "fixtures/extraction/sql/return_types/source.sql:result:1:0",
+      "containing_key": "fixtures/extraction/sql/return_types/source.sql:x:1:23",
       "start_line": 1,
       "start_column": 23,
       "end_line": 1,

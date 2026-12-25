@@ -1,0 +1,3522 @@
+{
+  "symbols": [
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:@Id:71:32",
+      "name": "@Id",
+      "kind": "variable",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 71,
+      "start_column": 32,
+      "end_line": 71,
+      "end_column": 39,
+      "start_byte": 1651,
+      "end_byte": 1658,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "@Id int",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "metadata": {
+        "isParameter": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:@Moment:9:33",
+      "name": "@Moment",
+      "kind": "variable",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 9,
+      "start_column": 33,
+      "end_line": 9,
+      "end_column": 50,
+      "start_byte": 257,
+      "end_byte": 274,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "@Moment datetime2",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "metadata": {
+        "isParameter": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:@Total:11:10",
+      "name": "@Total",
+      "kind": "variable",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 11,
+      "start_column": 10,
+      "end_line": 11,
+      "end_column": 20,
+      "start_byte": 294,
+      "end_byte": 304,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "DECLARE @Total int",
+      "doc_comment": null,
+      "visibility": "Private",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "metadata": {
+        "isDeclaredVariable": true,
+        "isLocalVariable": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Body:65:2",
+      "name": "Body",
+      "kind": "field",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 65,
+      "start_column": 2,
+      "end_line": 65,
+      "end_column": 39,
+      "start_byte": 1518,
+      "end_byte": 1555,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "xml(CONTENT dbo.BodySchema)",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "metadata": {},
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "name": "CountViews",
+      "kind": "function",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 71,
+      "start_column": 0,
+      "end_line": 77,
+      "end_column": 3,
+      "start_byte": 1619,
+      "end_byte": 1844,
+      "body_span": {
+        "start_line": 71,
+        "start_column": 40,
+        "end_line": 77,
+        "end_column": 3,
+        "start_byte": 1659,
+        "end_byte": 1844
+      },
+      "body_hash": "e93f75ac189adbd18afca7ce5b8ad5bb",
+      "signature": "CREATE PROCEDURE CountViews(@Id int)",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "function_body",
+        "isFunction": false,
+        "isStoredProcedure": true,
+        "schema": "dbo"
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "name": "Documents",
+      "kind": "class",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 63,
+      "start_column": 0,
+      "end_line": 68,
+      "end_column": 1,
+      "start_byte": 1443,
+      "end_byte": 1614,
+      "body_span": {
+        "start_line": 63,
+        "start_column": 27,
+        "end_line": 68,
+        "end_column": 1,
+        "start_byte": 1470,
+        "end_byte": 1614
+      },
+      "body_hash": "9275c20d84a99f2e7366e802d3eb61e9",
+      "signature": "CREATE TABLE Documents (3 columns)",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "isTable": true,
+        "schema": "dbo"
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Id:64:2",
+      "name": "Id",
+      "kind": "field",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 64,
+      "start_column": 2,
+      "end_line": 64,
+      "end_column": 42,
+      "start_byte": 1474,
+      "end_byte": 1514,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "int NOT NULL",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "metadata": {},
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:LastReading:5:2",
+      "name": "LastReading",
+      "kind": "field",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 5,
+      "start_column": 2,
+      "end_line": 5,
+      "end_column": 101,
+      "start_byte": 96,
+      "end_byte": 195,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "LAST_VALUE(r.Reading) IGNORE NULLS OVER (PARTITION BY r.SensorId ORDER BY r.TakenAt) AS LastReading",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "metadata": {
+        "isComputedField": true,
+        "isSelectAlias": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "name": "LatestReading",
+      "kind": "interface",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 2,
+      "start_column": 0,
+      "end_line": 6,
+      "end_column": 22,
+      "start_byte": 40,
+      "end_byte": 218,
+      "body_span": {
+        "start_line": 3,
+        "start_column": 0,
+        "end_line": 6,
+        "end_column": 22,
+        "start_byte": 73,
+        "end_byte": 218
+      },
+      "body_hash": "3500bd5f1110a46e8aea9f387b825681",
+      "signature": "CREATE VIEW LatestReading",
+      "doc_comment": "-- Query forms of T-SQL and PostgreSQL.",
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "statement_text",
+        "isView": true,
+        "schema": "dbo"
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "name": "ReadHistory",
+      "kind": "function",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 9,
+      "start_column": 0,
+      "end_line": 17,
+      "end_column": 3,
+      "start_byte": 224,
+      "end_byte": 480,
+      "body_span": {
+        "start_line": 9,
+        "start_column": 51,
+        "end_line": 17,
+        "end_column": 3,
+        "start_byte": 275,
+        "end_byte": 480
+      },
+      "body_hash": "661dc5beed0debf100591d8cffb30289",
+      "signature": "CREATE PROCEDURE ReadHistory(@Moment datetime2)",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "function_body",
+        "isFunction": false,
+        "isStoredProcedure": true,
+        "schema": "dbo"
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Views:66:2",
+      "name": "Views",
+      "kind": "field",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 66,
+      "start_column": 2,
+      "end_line": 66,
+      "end_column": 20,
+      "start_byte": 1559,
+      "end_byte": 1577,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "int NOT NULL",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "metadata": {},
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:all_accounts:20:0",
+      "name": "all_accounts",
+      "kind": "interface",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 20,
+      "start_column": 0,
+      "end_line": 20,
+      "end_column": 42,
+      "start_byte": 485,
+      "end_byte": 527,
+      "body_span": {
+        "start_line": 20,
+        "start_column": 28,
+        "end_line": 20,
+        "end_column": 42,
+        "start_byte": 513,
+        "end_byte": 527
+      },
+      "body_hash": "726fc5f05486520d32c7f198607aebdb",
+      "signature": "CREATE VIEW all_accounts",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "statement_text",
+        "isView": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:cci:67:2",
+      "name": "cci",
+      "kind": "interface",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 67,
+      "start_column": 2,
+      "end_line": 67,
+      "end_column": 33,
+      "start_byte": 1581,
+      "end_byte": 1612,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "INDEX cci",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "metadata": {},
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "name": "close_orders",
+      "kind": "function",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 49,
+      "start_column": 0,
+      "end_line": 57,
+      "end_column": 2,
+      "start_byte": 1092,
+      "end_byte": 1342,
+      "body_span": {
+        "start_line": 50,
+        "start_column": 17,
+        "end_line": 57,
+        "end_column": 2,
+        "start_byte": 1161,
+        "end_byte": 1342
+      },
+      "body_hash": "c398ee584808d59aa7f719e0e75f4e7c",
+      "signature": "CREATE FUNCTION close_orders() RETURNS SETOF bigint LANGUAGE plpgsql",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "function_body",
+        "isFunction": true,
+        "isStoredProcedure": false
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:days:23:15",
+      "name": "days",
+      "kind": "interface",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 23,
+      "start_column": 15,
+      "end_line": 27,
+      "end_column": 1,
+      "start_byte": 569,
+      "end_byte": 645,
+      "body_span": {
+        "start_line": 23,
+        "start_column": 19,
+        "end_line": 27,
+        "end_column": 1,
+        "start_byte": 573,
+        "end_byte": 645
+      },
+      "body_hash": "af36d3be0609acc326827ef915ad4519",
+      "signature": "WITH RECURSIVE days AS (...)",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:weekdays:22:0",
+      "metadata": {
+        "isCte": true,
+        "isTemporaryView": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:ix_id:64:18",
+      "name": "ix_id",
+      "kind": "interface",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 64,
+      "start_column": 18,
+      "end_line": 64,
+      "end_column": 42,
+      "start_byte": 1490,
+      "end_byte": 1514,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "INDEX ix_id",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "metadata": {},
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "name": "labels",
+      "kind": "interface",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 59,
+      "start_column": 0,
+      "end_line": 60,
+      "end_column": 70,
+      "start_byte": 1345,
+      "end_byte": 1437,
+      "body_span": {
+        "start_line": 60,
+        "start_column": 0,
+        "end_line": 60,
+        "end_column": 70,
+        "start_byte": 1367,
+        "end_byte": 1437
+      },
+      "body_hash": "8ac1793ee56007884545491d3f57ea13",
+      "signature": "CREATE VIEW labels",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "statement_text",
+        "isView": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "name": "open_orders",
+      "kind": "function",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 36,
+      "start_column": 0,
+      "end_line": 47,
+      "end_column": 2,
+      "start_byte": 804,
+      "end_byte": 1089,
+      "body_span": {
+        "start_line": 37,
+        "start_column": 17,
+        "end_line": 47,
+        "end_column": 2,
+        "start_byte": 880,
+        "end_byte": 1089
+      },
+      "body_hash": "730b1f30c24c3b09db98cf526d18bc6e",
+      "signature": "CREATE FUNCTION open_orders(p_customer int) RETURNS bigint LANGUAGE plpgsql",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "function_body",
+        "isFunction": true,
+        "isStoredProcedure": false
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:p_customer:36:28",
+      "name": "p_customer",
+      "kind": "variable",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 36,
+      "start_column": 28,
+      "end_line": 36,
+      "end_column": 42,
+      "start_byte": 832,
+      "end_byte": 846,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "p_customer int",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "metadata": {
+        "isParameter": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "name": "revenue",
+      "kind": "interface",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 30,
+      "start_column": 0,
+      "end_line": 34,
+      "end_column": 12,
+      "start_byte": 667,
+      "end_byte": 801,
+      "body_span": {
+        "start_line": 31,
+        "start_column": 0,
+        "end_line": 34,
+        "end_column": 12,
+        "start_byte": 703,
+        "end_byte": 801
+      },
+      "body_hash": "5723db9b98fd1868a5074c52c4e81823",
+      "signature": "CREATE MATERIALIZED VIEW revenue",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "statement_text",
+        "isMaterialized": true,
+        "isView": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:31:22",
+      "name": "revenue",
+      "kind": "field",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 31,
+      "start_column": 22,
+      "end_line": 31,
+      "end_column": 45,
+      "start_byte": 725,
+      "end_byte": 748,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "sum(o.total) AS revenue",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "metadata": {
+        "isComputedField": true,
+        "isSelectAlias": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:v_count:39:2",
+      "name": "v_count",
+      "kind": "variable",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 39,
+      "start_column": 2,
+      "end_line": 39,
+      "end_column": 17,
+      "start_byte": 896,
+      "end_byte": 911,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "DECLARE v_count bigint",
+      "doc_comment": null,
+      "visibility": "Private",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "metadata": {
+        "isDeclaredVariable": true,
+        "isLocalVariable": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:v_open:52:2",
+      "name": "v_open",
+      "kind": "variable",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 52,
+      "start_column": 2,
+      "end_line": 52,
+      "end_column": 16,
+      "start_byte": 1177,
+      "end_byte": 1191,
+      "body_span": null,
+      "body_hash": null,
+      "signature": "DECLARE v_open bigint",
+      "doc_comment": null,
+      "visibility": "Private",
+      "parent_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "metadata": {
+        "isDeclaredVariable": true,
+        "isLocalVariable": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:weekdays:22:0",
+      "name": "weekdays",
+      "kind": "interface",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 22,
+      "start_column": 0,
+      "end_line": 28,
+      "end_column": 18,
+      "start_byte": 530,
+      "end_byte": 664,
+      "body_span": {
+        "start_line": 23,
+        "start_column": 0,
+        "end_line": 28,
+        "end_column": 18,
+        "start_byte": 554,
+        "end_byte": 664
+      },
+      "body_hash": "e11dfec62cd15855c76ae2d3718c743a",
+      "signature": "CREATE VIEW weekdays",
+      "doc_comment": null,
+      "visibility": "Public",
+      "parent_key": null,
+      "metadata": {
+        "bodySpanSource": "statement_text",
+        "isView": true
+      },
+      "annotations": [],
+      "semantic_group": null,
+      "confidence": null,
+      "content_type": null
+    }
+  ],
+  "relationships": [
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "to_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 73,
+      "span": {
+        "start_line": 73,
+        "start_column": 9,
+        "end_line": 73,
+        "end_column": 22,
+        "start_byte": 1677,
+        "end_byte": 1690
+      },
+      "reference_site_is_exact": false,
+      "confidence": "0.950",
+      "metadata": {
+        "isExternal": false,
+        "relationshipType": "table_reference",
+        "targetTable": "Documents"
+      }
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "to_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 75,
+      "span": {
+        "start_line": 75,
+        "start_column": 7,
+        "end_line": 75,
+        "end_column": 20,
+        "start_byte": 1803,
+        "end_byte": 1816
+      },
+      "reference_site_is_exact": false,
+      "confidence": "0.950",
+      "metadata": {
+        "isExternal": false,
+        "relationshipType": "table_reference",
+        "targetTable": "Documents"
+      }
+    }
+  ],
+  "pending_relationships": [
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "callee_name": "LAST_VALUE",
+      "kind": "calls",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 5,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "callee_name": "dbo.Readings",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 6,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "callee_name": "COUNT",
+      "kind": "calls",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 12,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "callee_name": "dbo.Readings",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 16,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "callee_name": "dbo.Sensors",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 13,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:all_accounts:20:0",
+      "callee_name": "accounts",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 20,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "callee_name": "count",
+      "kind": "calls",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 54,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "callee_name": "orders",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 54,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "callee_name": "orders",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 55,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "callee_name": "labels_new",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 60,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "callee_name": "labels_old",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 60,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "callee_name": "count",
+      "kind": "calls",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 41,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "callee_name": "items",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 43,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "callee_name": "max",
+      "kind": "calls",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 43,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "callee_name": "orders",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 41,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "callee_name": "orders",
+      "kind": "references",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 32,
+      "confidence": "1.000"
+    },
+    {
+      "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "callee_name": "sum",
+      "kind": "calls",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "line_number": 31,
+      "confidence": "1.000"
+    }
+  ],
+  "structured_pending_relationships": [
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+        "callee_name": "LAST_VALUE",
+        "kind": "calls",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 5,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "LAST_VALUE",
+        "terminal_name": "LAST_VALUE",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "span": {
+        "start_line": 5,
+        "start_column": 2,
+        "end_line": 5,
+        "end_column": 12,
+        "start_byte": 96,
+        "end_byte": 106
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+        "callee_name": "dbo.Readings",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 6,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "dbo.Readings",
+        "terminal_name": "Readings",
+        "receiver": null,
+        "namespace_path": [
+          "dbo"
+        ],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "span": {
+        "start_line": 6,
+        "start_column": 5,
+        "end_line": 6,
+        "end_column": 17,
+        "start_byte": 201,
+        "end_byte": 213
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+        "callee_name": "COUNT",
+        "kind": "calls",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 12,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "COUNT",
+        "terminal_name": "COUNT",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "span": {
+        "start_line": 12,
+        "start_column": 18,
+        "end_line": 12,
+        "end_column": 23,
+        "start_byte": 323,
+        "end_byte": 328
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+        "callee_name": "dbo.Readings",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 16,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "dbo.Readings",
+        "terminal_name": "Readings",
+        "receiver": null,
+        "namespace_path": [
+          "dbo"
+        ],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "span": {
+        "start_line": 16,
+        "start_column": 7,
+        "end_line": 16,
+        "end_column": 19,
+        "start_byte": 434,
+        "end_byte": 446
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+        "callee_name": "dbo.Sensors",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 13,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "dbo.Sensors",
+        "terminal_name": "Sensors",
+        "receiver": null,
+        "namespace_path": [
+          "dbo"
+        ],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "span": {
+        "start_line": 13,
+        "start_column": 7,
+        "end_line": 13,
+        "end_column": 18,
+        "start_byte": 339,
+        "end_byte": 350
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:all_accounts:20:0",
+        "callee_name": "accounts",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 20,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "accounts",
+        "terminal_name": "accounts",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:all_accounts:20:0",
+      "span": {
+        "start_line": 20,
+        "start_column": 34,
+        "end_line": 20,
+        "end_column": 42,
+        "start_byte": 519,
+        "end_byte": 527
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+        "callee_name": "count",
+        "kind": "calls",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 54,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "count",
+        "terminal_name": "count",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "span": {
+        "start_line": 54,
+        "start_column": 9,
+        "end_line": 54,
+        "end_column": 14,
+        "start_byte": 1207,
+        "end_byte": 1212
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+        "callee_name": "orders",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 54,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "orders",
+        "terminal_name": "orders",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "span": {
+        "start_line": 54,
+        "start_column": 23,
+        "end_line": 54,
+        "end_column": 29,
+        "start_byte": 1221,
+        "end_byte": 1227
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+        "callee_name": "orders",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 55,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "orders",
+        "terminal_name": "orders",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "span": {
+        "start_line": 55,
+        "start_column": 22,
+        "end_line": 55,
+        "end_column": 28,
+        "start_byte": 1291,
+        "end_byte": 1297
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+        "callee_name": "labels_new",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 60,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "labels_new",
+        "terminal_name": "labels_new",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "span": {
+        "start_line": 60,
+        "start_column": 46,
+        "end_line": 60,
+        "end_column": 56,
+        "start_byte": 1413,
+        "end_byte": 1423
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+        "callee_name": "labels_old",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 60,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "labels_old",
+        "terminal_name": "labels_old",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "span": {
+        "start_line": 60,
+        "start_column": 20,
+        "end_line": 60,
+        "end_column": 30,
+        "start_byte": 1387,
+        "end_byte": 1397
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+        "callee_name": "count",
+        "kind": "calls",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 41,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "count",
+        "terminal_name": "count",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "span": {
+        "start_line": 41,
+        "start_column": 13,
+        "end_line": 41,
+        "end_column": 18,
+        "start_byte": 931,
+        "end_byte": 936
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+        "callee_name": "items",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 43,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "items",
+        "terminal_name": "items",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "span": {
+        "start_line": 43,
+        "start_column": 32,
+        "end_line": 43,
+        "end_column": 37,
+        "start_byte": 1045,
+        "end_byte": 1050
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+        "callee_name": "max",
+        "kind": "calls",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 43,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "max",
+        "terminal_name": "max",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "span": {
+        "start_line": 43,
+        "start_column": 11,
+        "end_line": 43,
+        "end_column": 14,
+        "start_byte": 1024,
+        "end_byte": 1027
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+        "callee_name": "orders",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 41,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "orders",
+        "terminal_name": "orders",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "span": {
+        "start_line": 41,
+        "start_column": 27,
+        "end_line": 41,
+        "end_column": 33,
+        "start_byte": 945,
+        "end_byte": 951
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+        "callee_name": "orders",
+        "kind": "references",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 32,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "orders",
+        "terminal_name": "orders",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "span": {
+        "start_line": 32,
+        "start_column": 5,
+        "end_line": 32,
+        "end_column": 11,
+        "start_byte": 754,
+        "end_byte": 760
+      }
+    },
+    {
+      "pending": {
+        "from_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+        "callee_name": "sum",
+        "kind": "calls",
+        "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+        "line_number": 31,
+        "confidence": "1.000"
+      },
+      "target": {
+        "display_name": "sum",
+        "terminal_name": "sum",
+        "receiver": null,
+        "namespace_path": [],
+        "import_context": null
+      },
+      "caller_scope_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "span": {
+        "start_line": 31,
+        "start_column": 22,
+        "end_line": 31,
+        "end_column": 25,
+        "start_byte": 725,
+        "end_byte": 728
+      }
+    }
+  ],
+  "identifiers": [
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:@Id:variable_ref:73:49",
+      "name": "@Id",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 73,
+      "start_column": 49,
+      "end_line": 73,
+      "end_column": 52,
+      "start_byte": 1717,
+      "end_byte": 1720,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:@Id:variable_ref:76:15",
+      "name": "@Id",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 76,
+      "start_column": 15,
+      "end_line": 76,
+      "end_column": 18,
+      "start_byte": 1837,
+      "end_byte": 1840,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:@Moment:variable_ref:13:41",
+      "name": "@Moment",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 13,
+      "start_column": 41,
+      "end_line": 13,
+      "end_column": 48,
+      "start_byte": 373,
+      "end_byte": 380,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:@Total:variable_ref:12:9",
+      "name": "@Total",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 12,
+      "start_column": 9,
+      "end_line": 12,
+      "end_column": 15,
+      "start_byte": 314,
+      "end_byte": 320,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "write"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Active:member_access:14:10",
+      "name": "Active",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 14,
+      "start_column": 10,
+      "end_line": 14,
+      "end_column": 16,
+      "start_byte": 396,
+      "end_byte": 402,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Sensors",
+      "metadata": {
+        "access": "read",
+        "receiver": "s"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Body:member_access:74:16",
+      "name": "Body",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 74,
+      "start_column": 16,
+      "end_line": 74,
+      "end_column": 20,
+      "start_byte": 1737,
+      "end_byte": 1741,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Documents",
+      "metadata": {
+        "access": "read",
+        "receiver": "d"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:COUNT:call:12:18",
+      "name": "COUNT",
+      "kind": "call",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 12,
+      "start_column": 18,
+      "end_line": 12,
+      "end_column": 23,
+      "start_byte": 323,
+      "end_byte": 328,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:type_usage:73:13",
+      "name": "Documents",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 73,
+      "start_column": 13,
+      "end_line": 73,
+      "end_column": 22,
+      "start_byte": 1681,
+      "end_byte": 1690,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:type_usage:75:11",
+      "name": "Documents",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 75,
+      "start_column": 11,
+      "end_line": 75,
+      "end_column": 20,
+      "start_byte": 1807,
+      "end_byte": 1816,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Id:member_access:73:44",
+      "name": "Id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 73,
+      "start_column": 44,
+      "end_line": 73,
+      "end_column": 46,
+      "start_byte": 1712,
+      "end_byte": 1714,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Documents",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Id:member_access:76:10",
+      "name": "Id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 76,
+      "start_column": 10,
+      "end_line": 76,
+      "end_column": 12,
+      "start_byte": 1832,
+      "end_byte": 1834,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Documents",
+      "metadata": {
+        "access": "read",
+        "receiver": "d"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:LAST_VALUE:call:5:2",
+      "name": "LAST_VALUE",
+      "kind": "call",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 5,
+      "start_column": 2,
+      "end_line": 5,
+      "end_column": 12,
+      "start_byte": 96,
+      "end_byte": 106,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Reading:member_access:5:15",
+      "name": "Reading",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 5,
+      "start_column": 15,
+      "end_line": 5,
+      "end_column": 22,
+      "start_byte": 109,
+      "end_byte": 116,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Readings",
+      "metadata": {
+        "access": "read",
+        "receiver": "r"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Readings:type_usage:16:11",
+      "name": "Readings",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 16,
+      "start_column": 11,
+      "end_line": 16,
+      "end_column": 19,
+      "start_byte": 438,
+      "end_byte": 446,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Readings:type_usage:6:9",
+      "name": "Readings",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 6,
+      "start_column": 9,
+      "end_line": 6,
+      "end_column": 17,
+      "start_byte": 205,
+      "end_byte": 213,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:SensorId:member_access:15:11",
+      "name": "SensorId",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 15,
+      "start_column": 11,
+      "end_line": 15,
+      "end_column": 19,
+      "start_byte": 418,
+      "end_byte": 426,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Readings",
+      "metadata": {
+        "access": "read",
+        "receiver": "p"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:SensorId:member_access:4:4",
+      "name": "SensorId",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 4,
+      "start_column": 4,
+      "end_line": 4,
+      "end_column": 12,
+      "start_byte": 84,
+      "end_byte": 92,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Readings",
+      "metadata": {
+        "access": "read",
+        "receiver": "r"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:SensorId:member_access:5:58",
+      "name": "SensorId",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 5,
+      "start_column": 58,
+      "end_line": 5,
+      "end_column": 66,
+      "start_byte": 152,
+      "end_byte": 160,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Readings",
+      "metadata": {
+        "access": "read",
+        "receiver": "r"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Sensors:type_usage:13:11",
+      "name": "Sensors",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 13,
+      "start_column": 11,
+      "end_line": 13,
+      "end_column": 18,
+      "start_byte": 343,
+      "end_byte": 350,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:TakenAt:member_access:5:78",
+      "name": "TakenAt",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 5,
+      "start_column": 78,
+      "end_line": 5,
+      "end_column": 85,
+      "start_byte": 172,
+      "end_byte": 179,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Readings",
+      "metadata": {
+        "access": "read",
+        "receiver": "r"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:Views:member_access:73:27",
+      "name": "Views",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 73,
+      "start_column": 27,
+      "end_line": 73,
+      "end_column": 32,
+      "start_byte": 1695,
+      "end_byte": 1700,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "Documents",
+      "metadata": {
+        "access": "read_write"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:accounts:type_usage:20:34",
+      "name": "accounts",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 20,
+      "start_column": 34,
+      "end_line": 20,
+      "end_column": 42,
+      "start_byte": 519,
+      "end_byte": 527,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:all_accounts:20:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:closed_at:member_access:54:40",
+      "name": "closed_at",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 54,
+      "start_column": 40,
+      "end_line": 54,
+      "end_column": 49,
+      "start_byte": 1238,
+      "end_byte": 1247,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "orders",
+      "metadata": {
+        "access": "read",
+        "receiver": "o"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:count:call:41:13",
+      "name": "count",
+      "kind": "call",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 41,
+      "start_column": 13,
+      "end_line": 41,
+      "end_column": 18,
+      "start_byte": 931,
+      "end_byte": 936,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:count:call:54:9",
+      "name": "count",
+      "kind": "call",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 54,
+      "start_column": 9,
+      "end_line": 54,
+      "end_column": 14,
+      "start_byte": 1207,
+      "end_byte": 1212,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:customer_id:member_access:31:9",
+      "name": "customer_id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 31,
+      "start_column": 9,
+      "end_line": 31,
+      "end_column": 20,
+      "start_byte": 712,
+      "end_byte": 723,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "orders",
+      "metadata": {
+        "access": "read",
+        "receiver": "o"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:customer_id:member_access:33:11",
+      "name": "customer_id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 33,
+      "start_column": 11,
+      "end_line": 33,
+      "end_column": 22,
+      "start_byte": 777,
+      "end_byte": 788,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "orders",
+      "metadata": {
+        "access": "read",
+        "receiver": "o"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:customer_id:member_access:41:44",
+      "name": "customer_id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 41,
+      "start_column": 44,
+      "end_line": 41,
+      "end_column": 55,
+      "start_byte": 962,
+      "end_byte": 973,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "orders",
+      "metadata": {
+        "access": "read",
+        "receiver": "o"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:days:type_usage:26:20",
+      "name": "days",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 26,
+      "start_column": 20,
+      "end_line": 26,
+      "end_column": 24,
+      "start_byte": 627,
+      "end_byte": 631,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:days:23:15",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:days:type_usage:28:14",
+      "name": "days",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 28,
+      "start_column": 14,
+      "end_line": 28,
+      "end_column": 18,
+      "start_byte": 660,
+      "end_byte": 664,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:weekdays:22:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:id:member_access:55:62",
+      "name": "id",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 55,
+      "start_column": 62,
+      "end_line": 55,
+      "end_column": 64,
+      "start_byte": 1331,
+      "end_byte": 1333,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "orders",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:items:type_usage:43:32",
+      "name": "items",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 43,
+      "start_column": 32,
+      "end_line": 43,
+      "end_column": 37,
+      "start_byte": 1045,
+      "end_byte": 1050,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:labels_new:type_usage:60:46",
+      "name": "labels_new",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 60,
+      "start_column": 46,
+      "end_line": 60,
+      "end_column": 56,
+      "start_byte": 1413,
+      "end_byte": 1423,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:labels_old:type_usage:60:20",
+      "name": "labels_old",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 60,
+      "start_column": 20,
+      "end_line": 60,
+      "end_column": 30,
+      "start_byte": 1387,
+      "end_byte": 1397,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:max:call:43:11",
+      "name": "max",
+      "kind": "call",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 43,
+      "start_column": 11,
+      "end_line": 43,
+      "end_column": 14,
+      "start_byte": 1024,
+      "end_byte": 1027,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:n:member_access:26:31",
+      "name": "n",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 26,
+      "start_column": 31,
+      "end_line": 26,
+      "end_column": 32,
+      "start_byte": 638,
+      "end_byte": 639,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:days:23:15",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "days",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:n:member_access:26:9",
+      "name": "n",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 26,
+      "start_column": 9,
+      "end_line": 26,
+      "end_column": 10,
+      "start_byte": 616,
+      "end_byte": 617,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:days:23:15",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "days",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:n:member_access:28:7",
+      "name": "n",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 28,
+      "start_column": 7,
+      "end_line": 28,
+      "end_column": 8,
+      "start_byte": 653,
+      "end_byte": 654,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:weekdays:22:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "days",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:name:member_access:60:10",
+      "name": "name",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 60,
+      "start_column": 10,
+      "end_line": 60,
+      "end_column": 14,
+      "start_byte": 1377,
+      "end_byte": 1381,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "labels_old",
+      "metadata": {
+        "access": "read",
+        "receiver": "l"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:name:member_access:60:66",
+      "name": "name",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 60,
+      "start_column": 66,
+      "end_line": 60,
+      "end_column": 70,
+      "start_byte": 1433,
+      "end_byte": 1437,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:orders:type_usage:32:5",
+      "name": "orders",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 32,
+      "start_column": 5,
+      "end_line": 32,
+      "end_column": 11,
+      "start_byte": 754,
+      "end_byte": 760,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:orders:type_usage:41:27",
+      "name": "orders",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 41,
+      "start_column": 27,
+      "end_line": 41,
+      "end_column": 33,
+      "start_byte": 945,
+      "end_byte": 951,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:orders:type_usage:54:23",
+      "name": "orders",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 54,
+      "start_column": 23,
+      "end_line": 54,
+      "end_column": 29,
+      "start_byte": 1221,
+      "end_byte": 1227,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:orders:type_usage:55:22",
+      "name": "orders",
+      "kind": "type_usage",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 55,
+      "start_column": 22,
+      "end_line": 55,
+      "end_column": 28,
+      "start_byte": 1291,
+      "end_byte": 1297,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:p_customer:variable_ref:41:58",
+      "name": "p_customer",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 41,
+      "start_column": 58,
+      "end_line": 41,
+      "end_column": 68,
+      "start_byte": 976,
+      "end_byte": 986,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:quantity:member_access:43:17",
+      "name": "quantity",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 43,
+      "start_column": 17,
+      "end_line": 43,
+      "end_column": 25,
+      "start_byte": 1030,
+      "end_byte": 1038,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "items",
+      "metadata": {
+        "access": "read",
+        "receiver": "i"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:sum:call:31:22",
+      "name": "sum",
+      "kind": "call",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 31,
+      "start_column": 22,
+      "end_line": 31,
+      "end_column": 25,
+      "start_byte": 725,
+      "end_byte": 728,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "target_key": null,
+      "confidence": "1.000"
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:tags:member_access:55:33",
+      "name": "tags",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 55,
+      "start_column": 33,
+      "end_line": 55,
+      "end_column": 37,
+      "start_byte": 1302,
+      "end_byte": 1306,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "orders",
+      "metadata": {
+        "access": "write"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:total:member_access:31:28",
+      "name": "total",
+      "kind": "member_access",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 31,
+      "start_column": 28,
+      "end_line": 31,
+      "end_column": 33,
+      "start_byte": 731,
+      "end_byte": 736,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "receiver_type": "orders",
+      "metadata": {
+        "access": "read",
+        "receiver": "o"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:v_count:variable_ref:41:2",
+      "name": "v_count",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 41,
+      "start_column": 2,
+      "end_line": 41,
+      "end_column": 9,
+      "start_byte": 920,
+      "end_byte": 927,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "write"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:v_count:variable_ref:42:5",
+      "name": "v_count",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 42,
+      "start_column": 5,
+      "end_line": 42,
+      "end_column": 12,
+      "start_byte": 993,
+      "end_byte": 1000,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:v_count:variable_ref:45:9",
+      "name": "v_count",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 45,
+      "start_column": 9,
+      "end_line": 45,
+      "end_column": 16,
+      "start_byte": 1073,
+      "end_byte": 1080,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "read"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:v_open:variable_ref:54:63",
+      "name": "v_open",
+      "kind": "variable_ref",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 54,
+      "start_column": 63,
+      "end_line": 54,
+      "end_column": 69,
+      "start_byte": 1261,
+      "end_byte": 1267,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "target_key": null,
+      "confidence": "1.000",
+      "metadata": {
+        "access": "write"
+      }
+    },
+    {
+      "key": "fixtures/extraction/sql/dialect_queries/source.sql:value:call:74:29",
+      "name": "value",
+      "kind": "call",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 74,
+      "start_column": 29,
+      "end_line": 74,
+      "end_column": 34,
+      "start_byte": 1750,
+      "end_byte": 1755,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "target_key": null,
+      "confidence": "1.000"
+    }
+  ],
+  "types": [
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:@Id:71:32",
+      "resolved_type": "int",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:@Moment:9:33",
+      "resolved_type": "datetime2",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:@Total:11:10",
+      "resolved_type": "int",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:Body:65:2",
+      "resolved_type": "xml",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": {
+        "declared": "xml(CONTENT dbo.BodySchema)"
+      }
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "resolved_type": "PROCEDURE",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": true,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "resolved_type": "TABLE",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": true,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:Id:64:2",
+      "resolved_type": "int",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "resolved_type": "VIEW",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": true,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "resolved_type": "PROCEDURE",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": true,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:Views:66:2",
+      "resolved_type": "int",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:all_accounts:20:0",
+      "resolved_type": "VIEW",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": true,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "resolved_type": "bigint",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": {
+        "declared": "SETOF bigint"
+      }
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "resolved_type": "VIEW",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": true,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "resolved_type": "bigint",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:p_customer:36:28",
+      "resolved_type": "int",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "resolved_type": "VIEW",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": true,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:v_count:39:2",
+      "resolved_type": "bigint",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:v_open:52:2",
+      "resolved_type": "bigint",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": false,
+      "language": "sql",
+      "metadata": null
+    },
+    {
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:weekdays:22:0",
+      "resolved_type": "VIEW",
+      "generic_params": null,
+      "constraints": null,
+      "is_inferred": true,
+      "language": "sql",
+      "metadata": null
+    }
+  ],
+  "parse_diagnostics": [],
+  "structural_facts": [
+    {
+      "pattern_id": "sql.column_definition.v1",
+      "capture_name": "column_definition",
+      "node_kind": "column_definition",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:Body:65:2",
+      "start_line": 65,
+      "start_column": 2,
+      "end_line": 65,
+      "end_column": 39,
+      "start_byte": 1518,
+      "end_byte": 1555,
+      "confidence": "1.000",
+      "metadata": {
+        "column_name": "Body",
+        "has_default": false,
+        "nullable": true,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "table_name": "Documents",
+        "type_name": "xml(CONTENT dbo.BodySchema)"
+      }
+    },
+    {
+      "pattern_id": "sql.column_definition.v1",
+      "capture_name": "column_definition",
+      "node_kind": "column_definition",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:Id:64:2",
+      "start_line": 64,
+      "start_column": 2,
+      "end_line": 64,
+      "end_column": 42,
+      "start_byte": 1474,
+      "end_byte": 1514,
+      "confidence": "1.000",
+      "metadata": {
+        "column_name": "Id",
+        "has_default": false,
+        "nullable": false,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "table_name": "Documents",
+        "type_name": "int"
+      }
+    },
+    {
+      "pattern_id": "sql.column_definition.v1",
+      "capture_name": "column_definition",
+      "node_kind": "column_definition",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:Views:66:2",
+      "start_line": 66,
+      "start_column": 2,
+      "end_line": 66,
+      "end_column": 20,
+      "start_byte": 1559,
+      "end_byte": 1577,
+      "confidence": "1.000",
+      "metadata": {
+        "column_name": "Views",
+        "has_default": false,
+        "nullable": false,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "table_name": "Documents",
+        "type_name": "int"
+      }
+    },
+    {
+      "pattern_id": "sql.constraint.v1",
+      "capture_name": "constraint",
+      "node_kind": "column_index",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ix_id:64:18",
+      "start_line": 64,
+      "start_column": 18,
+      "end_line": 64,
+      "end_column": 42,
+      "start_byte": 1490,
+      "end_byte": 1514,
+      "confidence": "1.000",
+      "metadata": {
+        "column_names": [
+          "Id"
+        ],
+        "constraint_name": "ix_id",
+        "constraint_type": "index",
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "table_name": "Documents"
+      }
+    },
+    {
+      "pattern_id": "sql.constraint.v1",
+      "capture_name": "constraint",
+      "node_kind": "constraint",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:cci:67:2",
+      "start_line": 67,
+      "start_column": 2,
+      "end_line": 67,
+      "end_column": 33,
+      "start_byte": 1581,
+      "end_byte": 1612,
+      "confidence": "1.000",
+      "metadata": {
+        "constraint_name": "cci",
+        "constraint_type": "index",
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "table_name": "Documents"
+      }
+    },
+    {
+      "pattern_id": "sql.cte.v1",
+      "capture_name": "cte",
+      "node_kind": "cte",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:days:23:15",
+      "start_line": 23,
+      "start_column": 15,
+      "end_line": 27,
+      "end_column": 1,
+      "start_byte": 569,
+      "end_byte": 645,
+      "confidence": "1.000",
+      "metadata": {
+        "cte_name": "days",
+        "pattern_version": 1,
+        "query_family": "query_structure",
+        "recursive": true
+      }
+    },
+    {
+      "pattern_id": "sql.function_definition.v1",
+      "capture_name": "create_function",
+      "node_kind": "create_function",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "start_line": 49,
+      "start_column": 0,
+      "end_line": 57,
+      "end_column": 2,
+      "start_byte": 1092,
+      "end_byte": 1342,
+      "confidence": "1.000",
+      "metadata": {
+        "parameter_count": 0,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "routine_name": "close_orders"
+      }
+    },
+    {
+      "pattern_id": "sql.function_definition.v1",
+      "capture_name": "create_function",
+      "node_kind": "create_function",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "start_line": 36,
+      "start_column": 0,
+      "end_line": 47,
+      "end_column": 2,
+      "start_byte": 804,
+      "end_byte": 1089,
+      "confidence": "1.000",
+      "metadata": {
+        "parameter_count": 1,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "routine_name": "open_orders"
+      }
+    },
+    {
+      "pattern_id": "sql.procedure_definition.v1",
+      "capture_name": "create_procedure",
+      "node_kind": "create_procedure",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "start_line": 71,
+      "start_column": 0,
+      "end_line": 77,
+      "end_column": 3,
+      "start_byte": 1619,
+      "end_byte": 1844,
+      "confidence": "1.000",
+      "metadata": {
+        "parameter_count": 1,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "routine_name": "CountViews"
+      }
+    },
+    {
+      "pattern_id": "sql.procedure_definition.v1",
+      "capture_name": "create_procedure",
+      "node_kind": "create_procedure",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "start_line": 9,
+      "start_column": 0,
+      "end_line": 17,
+      "end_column": 3,
+      "start_byte": 224,
+      "end_byte": 480,
+      "confidence": "1.000",
+      "metadata": {
+        "parameter_count": 1,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "routine_name": "ReadHistory"
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "start_line": 74,
+      "start_column": 2,
+      "end_line": 74,
+      "end_column": 74,
+      "start_byte": 1723,
+      "end_byte": 1795,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": false,
+        "has_where": true,
+        "pattern_version": 1,
+        "projection_count": 1,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "start_line": 3,
+      "start_column": 0,
+      "end_line": 5,
+      "end_column": 101,
+      "start_byte": 73,
+      "end_byte": 195,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": false,
+        "has_where": false,
+        "pattern_version": 1,
+        "projection_count": 2,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "start_line": 12,
+      "start_column": 2,
+      "end_line": 12,
+      "end_column": 26,
+      "start_byte": 307,
+      "end_byte": 331,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": false,
+        "has_where": true,
+        "pattern_version": 1,
+        "projection_count": 1,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "start_line": 15,
+      "start_column": 2,
+      "end_line": 15,
+      "end_column": 19,
+      "start_byte": 409,
+      "end_byte": 426,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": false,
+        "has_where": false,
+        "pattern_version": 1,
+        "projection_count": 1,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "start_line": 54,
+      "start_column": 2,
+      "end_line": 54,
+      "end_column": 17,
+      "start_byte": 1200,
+      "end_byte": 1215,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": false,
+        "has_where": true,
+        "pattern_version": 1,
+        "projection_count": 1,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:days:23:15",
+      "start_line": 26,
+      "start_column": 2,
+      "end_line": 26,
+      "end_column": 14,
+      "start_byte": 609,
+      "end_byte": 621,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": false,
+        "has_where": true,
+        "pattern_version": 1,
+        "projection_count": 1,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "start_line": 60,
+      "start_column": 1,
+      "end_line": 60,
+      "end_column": 14,
+      "start_byte": 1368,
+      "end_byte": 1381,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": true,
+        "has_where": false,
+        "pattern_version": 1,
+        "projection_count": 1,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "start_line": 31,
+      "start_column": 0,
+      "end_line": 31,
+      "end_column": 45,
+      "start_byte": 703,
+      "end_byte": 748,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": true,
+        "has_order_by": false,
+        "has_where": false,
+        "pattern_version": 1,
+        "projection_count": 2,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.select_query.v1",
+      "capture_name": "select",
+      "node_kind": "select",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:weekdays:22:0",
+      "start_line": 28,
+      "start_column": 0,
+      "end_line": 28,
+      "end_column": 8,
+      "start_byte": 646,
+      "end_byte": 654,
+      "confidence": "1.000",
+      "metadata": {
+        "has_group_by": false,
+        "has_order_by": false,
+        "has_where": false,
+        "pattern_version": 1,
+        "projection_count": 1,
+        "query_family": "query_structure",
+        "source_count": 1
+      }
+    },
+    {
+      "pattern_id": "sql.table_definition.v1",
+      "capture_name": "create_table",
+      "node_kind": "create_table",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:Documents:63:0",
+      "start_line": 63,
+      "start_column": 0,
+      "end_line": 68,
+      "end_column": 1,
+      "start_byte": 1443,
+      "end_byte": 1614,
+      "confidence": "1.000",
+      "metadata": {
+        "column_count": 3,
+        "constraint_count": 1,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "schema_name": "dbo",
+        "table_name": "Documents"
+      }
+    },
+    {
+      "pattern_id": "sql.update_statement.v1",
+      "capture_name": "update",
+      "node_kind": "update",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "start_line": 73,
+      "start_column": 2,
+      "end_line": 73,
+      "end_column": 52,
+      "start_byte": 1670,
+      "end_byte": 1720,
+      "confidence": "1.000",
+      "metadata": {
+        "has_where": true,
+        "pattern_version": 1,
+        "query_family": "mutation_structure",
+        "table_name": "Documents"
+      }
+    },
+    {
+      "pattern_id": "sql.update_statement.v1",
+      "capture_name": "update",
+      "node_kind": "update",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "start_line": 55,
+      "start_column": 15,
+      "end_line": 55,
+      "end_column": 51,
+      "start_byte": 1284,
+      "end_byte": 1320,
+      "confidence": "1.000",
+      "metadata": {
+        "has_where": false,
+        "pattern_version": 1,
+        "query_family": "mutation_structure",
+        "table_name": "orders"
+      }
+    },
+    {
+      "pattern_id": "sql.view_definition.v1",
+      "capture_name": "create_view",
+      "node_kind": "create_materialized_view",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "start_line": 30,
+      "start_column": 0,
+      "end_line": 34,
+      "end_column": 12,
+      "start_byte": 667,
+      "end_byte": 801,
+      "confidence": "1.000",
+      "metadata": {
+        "materialized": true,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "source_table_count": 1,
+        "source_tables": [
+          "orders"
+        ],
+        "view_name": "revenue"
+      }
+    },
+    {
+      "pattern_id": "sql.view_definition.v1",
+      "capture_name": "create_view",
+      "node_kind": "create_view",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "start_line": 2,
+      "start_column": 0,
+      "end_line": 6,
+      "end_column": 22,
+      "start_byte": 40,
+      "end_byte": 218,
+      "confidence": "1.000",
+      "metadata": {
+        "materialized": false,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "schema_name": "dbo",
+        "source_table_count": 1,
+        "source_tables": [
+          "Readings"
+        ],
+        "view_name": "LatestReading"
+      }
+    },
+    {
+      "pattern_id": "sql.view_definition.v1",
+      "capture_name": "create_view",
+      "node_kind": "create_view",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:all_accounts:20:0",
+      "start_line": 20,
+      "start_column": 0,
+      "end_line": 20,
+      "end_column": 42,
+      "start_byte": 485,
+      "end_byte": 527,
+      "confidence": "1.000",
+      "metadata": {
+        "materialized": false,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "source_table_count": 1,
+        "source_tables": [
+          "accounts"
+        ],
+        "view_name": "all_accounts"
+      }
+    },
+    {
+      "pattern_id": "sql.view_definition.v1",
+      "capture_name": "create_view",
+      "node_kind": "create_view",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "start_line": 59,
+      "start_column": 0,
+      "end_line": 60,
+      "end_column": 70,
+      "start_byte": 1345,
+      "end_byte": 1437,
+      "confidence": "1.000",
+      "metadata": {
+        "materialized": false,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "source_table_count": 2,
+        "source_tables": [
+          "labels_new",
+          "labels_old"
+        ],
+        "view_name": "labels"
+      }
+    },
+    {
+      "pattern_id": "sql.view_definition.v1",
+      "capture_name": "create_view",
+      "node_kind": "create_view",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:weekdays:22:0",
+      "start_line": 22,
+      "start_column": 0,
+      "end_line": 28,
+      "end_column": 18,
+      "start_byte": 530,
+      "end_byte": 664,
+      "confidence": "1.000",
+      "metadata": {
+        "materialized": false,
+        "pattern_version": 1,
+        "query_family": "schema_structure",
+        "source_table_count": 0,
+        "source_tables": [],
+        "view_name": "weekdays"
+      }
+    },
+    {
+      "pattern_id": "sql.window_definition.v1",
+      "capture_name": "window",
+      "node_kind": "window_function",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LastReading:5:2",
+      "start_line": 5,
+      "start_column": 2,
+      "end_line": 5,
+      "end_column": 86,
+      "start_byte": 96,
+      "end_byte": 180,
+      "confidence": "1.000",
+      "metadata": {
+        "function_name": "LAST_VALUE",
+        "has_order_by": true,
+        "has_partition_by": true,
+        "pattern_version": 1,
+        "query_family": "query_structure",
+        "window_kind": "window_function"
+      }
+    }
+  ],
+  "complexity_metrics": [
+    {
+      "scope": "file",
+      "symbol_key": null,
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 79,
+      "covered_bytes": 1848,
+      "decision_count": 9,
+      "loop_count": 0,
+      "max_nesting_depth": 2,
+      "parameter_count": null,
+      "start_line": 1,
+      "start_column": 0,
+      "end_line": 79,
+      "end_column": 0,
+      "start_byte": 0,
+      "end_byte": 1848,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 7,
+      "covered_bytes": 185,
+      "decision_count": 2,
+      "loop_count": 0,
+      "max_nesting_depth": 1,
+      "parameter_count": 1,
+      "start_line": 71,
+      "start_column": 40,
+      "end_line": 77,
+      "end_column": 3,
+      "start_byte": 1659,
+      "end_byte": 1844,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 4,
+      "covered_bytes": 145,
+      "decision_count": 0,
+      "loop_count": 0,
+      "max_nesting_depth": 1,
+      "parameter_count": null,
+      "start_line": 3,
+      "start_column": 0,
+      "end_line": 6,
+      "end_column": 22,
+      "start_byte": 73,
+      "end_byte": 218,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:ReadHistory:9:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 9,
+      "covered_bytes": 205,
+      "decision_count": 1,
+      "loop_count": 0,
+      "max_nesting_depth": 1,
+      "parameter_count": 1,
+      "start_line": 9,
+      "start_column": 51,
+      "end_line": 17,
+      "end_column": 3,
+      "start_byte": 275,
+      "end_byte": 480,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:all_accounts:20:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 1,
+      "covered_bytes": 42,
+      "decision_count": 0,
+      "loop_count": 0,
+      "max_nesting_depth": 0,
+      "parameter_count": null,
+      "start_line": 20,
+      "start_column": 0,
+      "end_line": 20,
+      "end_column": 42,
+      "start_byte": 485,
+      "end_byte": 527,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 8,
+      "covered_bytes": 181,
+      "decision_count": 1,
+      "loop_count": 0,
+      "max_nesting_depth": 1,
+      "parameter_count": 0,
+      "start_line": 50,
+      "start_column": 17,
+      "end_line": 57,
+      "end_column": 2,
+      "start_byte": 1161,
+      "end_byte": 1342,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:labels:59:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 1,
+      "covered_bytes": 70,
+      "decision_count": 1,
+      "loop_count": 0,
+      "max_nesting_depth": 1,
+      "parameter_count": null,
+      "start_line": 60,
+      "start_column": 0,
+      "end_line": 60,
+      "end_column": 70,
+      "start_byte": 1367,
+      "end_byte": 1437,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:open_orders:36:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 11,
+      "covered_bytes": 209,
+      "decision_count": 2,
+      "loop_count": 0,
+      "max_nesting_depth": 1,
+      "parameter_count": 1,
+      "start_line": 37,
+      "start_column": 17,
+      "end_line": 47,
+      "end_column": 2,
+      "start_byte": 880,
+      "end_byte": 1089,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:revenue:30:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 4,
+      "covered_bytes": 98,
+      "decision_count": 0,
+      "loop_count": 0,
+      "max_nesting_depth": 1,
+      "parameter_count": null,
+      "start_line": 31,
+      "start_column": 0,
+      "end_line": 34,
+      "end_column": 12,
+      "start_byte": 703,
+      "end_byte": 801,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    },
+    {
+      "scope": "symbol",
+      "symbol_key": "fixtures/extraction/sql/dialect_queries/source.sql:weekdays:22:0",
+      "algorithm_id": "julie-sql-complexity-v1",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "covered_lines": 6,
+      "covered_bytes": 110,
+      "decision_count": 2,
+      "loop_count": 0,
+      "max_nesting_depth": 2,
+      "parameter_count": null,
+      "start_line": 23,
+      "start_column": 0,
+      "end_line": 28,
+      "end_column": 18,
+      "start_byte": 554,
+      "end_byte": 664,
+      "metadata": {
+        "decision_signal_kinds": "join,set_operation,case_when,where,having,if,merge_when,and_or,error_where",
+        "metric_version": 1
+      }
+    }
+  ],
+  "literals": [
+    {
+      "literal_text": "(/title)[1]",
+      "kind": "other",
+      "carrier": "value",
+      "arg_position": 0,
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 74,
+      "start_column": 35,
+      "end_line": 74,
+      "end_column": 48,
+      "start_byte": 1756,
+      "end_byte": 1769,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "confidence": "1.000"
+    },
+    {
+      "literal_text": "closed",
+      "kind": "other",
+      "carrier": "value",
+      "arg_position": 0,
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 55,
+      "start_column": 43,
+      "end_line": 55,
+      "end_column": 51,
+      "start_byte": 1312,
+      "end_byte": 1320,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "confidence": "1.000"
+    },
+    {
+      "literal_text": "nvarchar(80)",
+      "kind": "other",
+      "carrier": "value",
+      "arg_position": 0,
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "start_line": 74,
+      "start_column": 50,
+      "end_line": 74,
+      "end_column": 64,
+      "start_byte": 1771,
+      "end_byte": 1785,
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "confidence": "1.000"
+    }
+  ],
+  "source_regions": [
+    {
+      "kind": "doc_comment",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:LatestReading:2:0",
+      "start_line": 1,
+      "start_column": 0,
+      "end_line": 1,
+      "end_column": 39,
+      "start_byte": 0,
+      "end_byte": 39,
+      "metadata": null
+    },
+    {
+      "kind": "string_literal",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "start_line": 74,
+      "start_column": 35,
+      "end_line": 74,
+      "end_column": 48,
+      "start_byte": 1756,
+      "end_byte": 1769,
+      "metadata": null
+    },
+    {
+      "kind": "string_literal",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:CountViews:71:0",
+      "start_line": 74,
+      "start_column": 50,
+      "end_line": 74,
+      "end_column": 64,
+      "start_byte": 1771,
+      "end_byte": 1785,
+      "metadata": null
+    },
+    {
+      "kind": "string_literal",
+      "language": "sql",
+      "file_path": "fixtures/extraction/sql/dialect_queries/source.sql",
+      "containing_key": "fixtures/extraction/sql/dialect_queries/source.sql:close_orders:49:0",
+      "start_line": 55,
+      "start_column": 43,
+      "end_line": 55,
+      "end_column": 51,
+      "start_byte": 1312,
+      "end_byte": 1320,
+      "metadata": null
+    }
+  ],
+  "type_argument_usages": []
+}
