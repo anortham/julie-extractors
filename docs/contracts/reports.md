@@ -40,7 +40,7 @@ part of this contract.
   },
   "tool": {
     "binary_name": "julie-extract",
-    "binary_version": "3.16.0"
+    "binary_version": "3.17.0"
   },
   "revision": {
     "latest_revision_id": 7,
