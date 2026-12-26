@@ -6,7 +6,7 @@ on:
       version:
         description: Release version to publish
         required: true
-        default: 3.17.1
+        default: 3.17.2
   push:
     tags:
       - 'v*'
