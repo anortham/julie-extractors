@@ -132,6 +132,11 @@ export default grammar({
       ),
     ),
 
+    // Identity aliases prevent Tree-sitter from inlining these shared reductions.
+    _close_paren: _ => alias(')', ')'),
+    _open_paren: _ => alias('(', '('),
+    _dot: _ => alias('.', '.'),
+
     // T-SQL batch separator (sqlcmd/SSMS directive, not a SQL keyword)
     go_statement: $ => prec.right(seq(
       $._keyword_go,
@@ -824,13 +829,13 @@ export default grammar({
 
     _timestamptz: $ => prec.right(1, seq(
       $.keyword_timestamptz,
-      optional(wrapped_in_parenthesis(field('size', alias($._natural_number, $.literal)))),
+      optional(wrapped_in_parenthesis(field('size', $._type_size))),
     )),
 
     _interval_type: $ => prec.right(1, seq(
       $.keyword_interval,
       optional($.interval_fields),
-      optional(wrapped_in_parenthesis(field('size', alias($._natural_number, $.literal)))),
+      optional(wrapped_in_parenthesis(field('size', $._type_size))),
     )),
 
     interval_fields: _ => token(prec(1, new RustRegex(
@@ -841,16 +846,16 @@ export default grammar({
     _spatial_type: $ => prec.right(1, seq(
       choice($.keyword_geometry, $.keyword_geography),
       optional(seq(
-        '(',
+        $._open_paren,
         field('shape', $.identifier),
         optional(seq(',', field('srid', alias($._integer, $.literal)))),
-        ')',
+        $._close_paren,
       )),
     )),
 
     _sized_datetime: $ => seq($.keyword_datetime, $._size),
 
-    _typed_xml: $ => seq($.keyword_xml, '(', $._xml_schema, ')'),
+    _typed_xml: $ => seq($.keyword_xml, $._open_paren, $._xml_schema, $._close_paren),
 
     _xml_schema: $ => seq(optional($._xml_content), field('schema_collection', $.object_reference)),
 
@@ -860,7 +865,7 @@ export default grammar({
       field("custom_type", $.object_reference),
       optional(paren_list(
         field('size', choice(
-          alias($._natural_number, $.literal),
+          $._type_size,
           $.keyword_max,
           $.identifier,
           seq($._xml_content, $.object_reference),
@@ -883,24 +888,26 @@ export default grammar({
     ),
 
     // The shared hidden rules below keep the parse table small.
-    _size: $ => wrapped_in_parenthesis(field('size', alias($._natural_number, $.literal))),
+    _type_size: $ => alias($._natural_number, $.literal),
+
+    _size: $ => wrapped_in_parenthesis(field('size', $._type_size)),
 
     _size_or_max: $ => wrapped_in_parenthesis(
-      field('size', choice(alias($._natural_number, $.literal), $.keyword_max)),
+      field('size', choice($._type_size, $.keyword_max)),
     ),
 
     _precision: $ => wrapped_in_parenthesis(
-      field('precision', choice(alias($._natural_number, $.literal), $.keyword_max)),
+      field('precision', choice($._type_size, $.keyword_max)),
     ),
 
     _precision_and_scale: $ => wrapped_in_parenthesis(seq(
-      field('precision', alias($._natural_number, $.literal)),
-      optional(seq(',', field('scale', alias($._natural_number, $.literal)))),
+      field('precision', $._type_size),
+      optional(seq(',', field('scale', $._type_size))),
     )),
 
     _sign: $ => prec.right(choice(
       seq($.keyword_unsigned, optional($.keyword_zerofill)),
-      $.keyword_zerofill,
+      alias($.keyword_zerofill, $.keyword_zerofill),
     )),
 
     _integer_suffix: $ => prec.right(choice(seq($._size, optional($._sign)), $._sign)),
@@ -978,9 +985,9 @@ export default grammar({
           "]"
         ),
         seq(
-          "(",
+          $._open_paren,
           choice($._dml_read, $._values_query),
-          ")",
+          $._close_paren,
         )
       )
     ),
@@ -1653,10 +1660,10 @@ export default grammar({
           $.keyword_materialized,
         ),
       ),
-      '(',
+      $._open_paren,
       alias(choice($._dml_read, $._dml_write, $.values), $.statement),
       $._statement_end,
-      ')',
+      $._close_paren,
     )),
 
     _set_operand: $ => choice($._select_statement, $._table_query, $.values),
@@ -1795,7 +1802,7 @@ export default grammar({
     _raw_statement_phrase: $ => choice(
       seq($.keyword_begin, choice($.keyword_dialog, $.keyword_conversation)),
       seq(choice($.keyword_open, $.keyword_close), optional($.keyword_all), choice($._symmetry, $._raw_object_kind)),
-      seq($.keyword_waitfor, '('),
+      seq($.keyword_waitfor, $._open_paren),
       seq(choice($.keyword_commit, $.keyword_rollback), $.keyword_prepared),
       seq($.keyword_add, $.keyword_signature),
     ),
@@ -2132,7 +2139,7 @@ export default grammar({
           $.array,
           seq(
             $.keyword_on,
-            optional(seq('(', comma_list($._storage_parameter, true), ')')),
+            optional(seq($._open_paren, comma_list($._storage_parameter, true), $._close_paren)),
           ),
           $.keyword_off,
           seq(
@@ -2143,7 +2150,7 @@ export default grammar({
               paren_list($._partition_range, true),
             )),
           ),
-          seq('(', comma_list($._storage_parameter, true), ')'),
+          seq($._open_paren, comma_list($._storage_parameter, true), $._close_paren),
         )),
       )),
     ),
@@ -2184,13 +2191,13 @@ export default grammar({
           seq($.keyword_from, $.list, $.keyword_to, $.list),
           seq(
             $.keyword_with,
-            '(',
+            $._open_paren,
             $.keyword_modulus,
             alias($._natural_number, $.literal),
             ',',
             $.keyword_remainder,
             alias($._natural_number, $.literal),
-            ')',
+            $._close_paren,
           ),
         ),
       ),
@@ -2401,8 +2408,8 @@ export default grammar({
             optional(alias($._column_list, $.list)),
           ),
           // MySQL
-          seq(field('database', $.identifier), '.', '*'),
-          seq('*', optional(seq('.', '*'))),
+          seq(field('database', $.identifier), $._dot, '*'),
+          seq('*', optional(seq($._dot, '*'))),
           seq(
             choice($.keyword_function, $.keyword_procedure),
             $.object_reference,
@@ -3367,9 +3374,9 @@ export default grammar({
 
     tsql_atomic_block_options: $ => seq(
       $.keyword_with,
-      '(',
+      $._open_paren,
       comma_list($.tsql_atomic_block_option, true),
-      ')',
+      $._close_paren,
     ),
 
     tsql_atomic_block_option: $ => choice(
@@ -3538,7 +3545,7 @@ export default grammar({
 
     _index_name: $ => seq(
       optional($._if_not_exists),
-      optional(seq(field('schema', $.identifier), '.')),
+      optional(seq(field('schema', $.identifier), $._dot)),
       field("column", $._column),
     ),
 
@@ -4861,7 +4868,7 @@ export default grammar({
       optional($._if_exists),
       comma_list(
         seq(
-          optional(seq(field('schema', $.identifier), '.')),
+          optional(seq(field('schema', $.identifier), $._dot)),
           field("name", $.identifier),
         ),
         true,
@@ -4931,29 +4938,29 @@ export default grammar({
     object_reference: $ => choice(
       seq(
         field('server', $.identifier),
-        '.',
+        $._dot,
         field('database', $.identifier),
-        '.',
+        $._dot,
         field('schema', $.identifier),
-        '.',
+        $._dot,
         field('name', $.identifier),
       ),
       seq(
         field('database', $.identifier),
-        '.',
+        $._dot,
         field('schema', $.identifier),
-        '.',
+        $._dot,
         field('name', $.identifier),
       ),
       seq(
         field('database', $.identifier),
-        '.',
-        '.',
+        $._dot,
+        $._dot,
         field('name', $.identifier),
       ),
       seq(
         field('schema', choice($.identifier, alias($.parameter, $.identifier))),
-        '.',
+        $._dot,
         field('name', $.identifier),
       ),
       field('name', $.identifier),
@@ -5145,7 +5152,7 @@ export default grammar({
     // PostgreSQL: `address.city` and `tags[1]`
     _target_column: $ => seq(
       $._column,
-      repeat(choice(seq('.', field('attribute', $.identifier)), $._target_subscript)),
+      repeat(choice(seq($._dot, field('attribute', $.identifier)), $._target_subscript)),
     ),
 
     _insert_values: $ => seq(
@@ -5241,9 +5248,9 @@ export default grammar({
     ),
 
     merge_values_source: $ => seq(
-      '(',
+      $._open_paren,
       $.values,
-      ')',
+      $._close_paren,
       optional($.keyword_as),
       field('source_alias', $.identifier),
       field('columns', alias($._column_list, $.list)),
@@ -5595,7 +5602,7 @@ export default grammar({
     )),
 
     column_definitions: $ => seq(
-      '(',
+      $._open_paren,
       choice(
         seq(
           comma_list(choice($.column_definition, alias($._untyped_column, $.column_definition), $.like_clause), true),
@@ -5603,7 +5610,7 @@ export default grammar({
         ),
         alias($._leading_constraints, $.constraints),
       ),
-      ')',
+      $._close_paren,
     ),
 
     // PostgreSQL
@@ -5703,11 +5710,11 @@ export default grammar({
       seq(
         $.keyword_masked,
         $.keyword_with,
-        '(',
+        $._open_paren,
         $.keyword_function,
         '=',
         alias($._literal_string, $.literal),
-        ')',
+        $._close_paren,
       ),
       $._default_expression,
       $._column_key,
@@ -5792,7 +5799,7 @@ export default grammar({
       choice($.keyword_always, seq($.keyword_by, $.keyword_default)),
       $.keyword_as,
       $.keyword_identity,
-      optional(seq('(', repeat1($._sequence_option), ')')),
+      optional(seq($._open_paren, repeat1($._sequence_option), $._close_paren)),
     )),
 
     identity_clause: $ => prec.right(seq(
@@ -5828,8 +5835,8 @@ export default grammar({
     _default_expression: $ => seq(
       $.keyword_default,
       choice(
-        prec(10, seq('(', $.next_value_expression, ')')),
-        prec(8, seq('(', $._expression, ')')),
+        prec(10, seq($._open_paren, $.next_value_expression, $._close_paren)),
+        prec(8, seq($._open_paren, $._expression, $._close_paren)),
         $.next_value_expression,
         $._inner_default_expression,
         alias($._default_arithmetic, $.binary_expression),
@@ -5848,7 +5855,7 @@ export default grammar({
 
     _current_timestamp: $ => prec.right(seq(
       $.keyword_current_timestamp,
-      optional(seq('(', optional(alias($._natural_number, $.literal)), ')')),
+      optional(seq($._open_paren, optional(alias($._natural_number, $.literal)), $._close_paren)),
     )),
 
     _inner_default_expression: $ => prec(2, choice(
@@ -5939,9 +5946,9 @@ export default grammar({
     _exclude_constraint: $ => prec.right(seq(
       $.keyword_exclude,
       optional(seq($.keyword_using, $._index_method)),
-      '(',
+      $._open_paren,
       comma_list(seq(alias($._index_field, $.field), $.keyword_with, choice('=', '<>', '<', '>', $.op_other)), true),
-      ')',
+      $._close_paren,
       optional($._index_options),
       optional(seq($.keyword_where, wrapped_in_parenthesis($._expression))),
     )),
@@ -6025,9 +6032,9 @@ export default grammar({
     ),
 
     all_fields: $ => choice(
-      seq(optional(seq($.object_reference, '.')), '*'),
+      seq(optional(seq($.object_reference, $._dot)), '*'),
       // PostgreSQL: (f(x)).*
-      seq($.parenthesized_expression, '.', '*'),
+      seq($.parenthesized_expression, $._dot, '*'),
     ),
 
 
@@ -6062,7 +6069,7 @@ export default grammar({
       optional(
         seq(
           optional_parenthesis($.object_reference),
-          '.',
+          $._dot,
         ),
       ),
       field('name', choice(
@@ -6181,11 +6188,11 @@ export default grammar({
         $.invocation,
         alias($._method_call, $.invocation),
       )),
-      '.',
+      $._dot,
       alias($._method_name, $.object_reference),
-      '(',
+      $._open_paren,
       optional(comma_list($._argument, true)),
-      ')',
+      $._close_paren,
     )),
 
     _method_name: $ => prec(1, field('name', $.identifier)),
@@ -6206,9 +6213,9 @@ export default grammar({
 
     invocation: $ => prec(1, seq(
       $.object_reference,
-      '(',
+      $._open_paren,
       optional(choice(comma_list($._argument, true), $._unit_argument, $._trim_argument)),
-      ')',
+      $._close_paren,
       optional($._aggregate_suffix),
     )),
 
@@ -6417,10 +6424,10 @@ export default grammar({
           // FORCESEEK (index_name (column))
           seq(
             $.tsql_option_name,
-            '(',
+            $._open_paren,
             field('index_name', choice($.identifier, alias($._natural_number, $.literal))),
             optional(paren_list($.identifier, true)),
-            ')',
+            $._close_paren,
           ),
           seq(
             $.keyword_index,
@@ -6442,13 +6449,13 @@ export default grammar({
 
     pivot_clause: $ => prec.right(seq(
       choice($.keyword_pivot, $.keyword_unpivot),
-      '(',
+      $._open_paren,
       field('value', $._expression),
       $.keyword_for,
       field('column', $.object_reference),
       $.keyword_in,
       paren_list(seq(choice($.identifier, $.literal), optional($._alias)), true),
-      ')',
+      $._close_paren,
       optional($._alias),
     )),
 
@@ -6532,7 +6539,7 @@ export default grammar({
         seq($.keyword_as, $.keyword_of, $._temporal_bound),
         seq($.keyword_from, $._temporal_bound, $.keyword_to, $._temporal_bound),
         seq($.keyword_between, $._temporal_bound, $.keyword_and, $._temporal_bound),
-        seq($.keyword_contained, $.keyword_in, '(', $._temporal_bound, ',', $._temporal_bound, ')'),
+        seq($.keyword_contained, $.keyword_in, $._open_paren, $._temporal_bound, ',', $._temporal_bound, $._close_paren),
         $.keyword_all,
       ),
     ),
@@ -6543,10 +6550,10 @@ export default grammar({
     table_sample: $ => prec.right(seq(
       $.keyword_tablesample,
       optional(field('method', choice($.keyword_system, $.identifier))),
-      '(',
+      $._open_paren,
       $._expression,
       optional(choice($.keyword_percent, $.keyword_rows)),
-      ')',
+      $._close_paren,
       optional(seq($.keyword_repeatable, wrapped_in_parenthesis($._expression))),
     )),
 
@@ -6863,7 +6870,7 @@ export default grammar({
     // PostgreSQL: (f(x)).name
     field_access: $ => prec.dynamic(-1, seq(
       $.parenthesized_expression,
-      repeat1(seq('.', field('name', $.identifier))),
+      repeat1(seq($._dot, field('name', $.identifier))),
     )),
 
     _collation: $ => prec.right(seq($.identifier, optional(seq('.', $.identifier)))),
@@ -6915,10 +6922,10 @@ export default grammar({
     // PostgreSQL: OPERATOR(pg_catalog.=)
     _qualified_operator: $ => prec(1, seq(
       $.keyword_operator,
-      '(',
-      optional(seq($.identifier, '.')),
+      $._open_paren,
+      optional(seq($.identifier, $._dot)),
       choice($.op_other, '+', '-', '*', '/', '%', '^', '=', '<', '<=', '!=', '>=', '>', '<>'),
-      ')',
+      $._close_paren,
     )),
 
     op_other: $ => token(
@@ -7103,7 +7110,7 @@ export default grammar({
     list: $ => paren_list(choice($._expression, $._row_fields)),
 
     // PostgreSQL: (NEW.*)
-    _row_fields: $ => seq($.object_reference, '.', '*'),
+    _row_fields: $ => seq($.object_reference, $._dot, '*'),
 
     literal: $ => prec(2,
       choice(
@@ -7205,9 +7212,9 @@ function optional_parenthesis(node) {
 
 function wrapped_in_parenthesis(node) {
   if (node) {
-    return seq("(", node, ")");
+    return seq(sym('_open_paren'), node, sym('_close_paren'));
   }
-  return seq("(", ")");
+  return seq(sym('_open_paren'), sym('_close_paren'));
 }
 
 

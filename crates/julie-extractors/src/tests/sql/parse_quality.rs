@@ -1,13 +1,9 @@
+use super::init_test_parser;
 use crate::base::ParseDiagnosticKind;
 use crate::pipeline::parse_diagnostics_for_tree;
-use tree_sitter::Parser;
 
 fn parse_sql_diagnostics(source: &str) -> Vec<crate::base::ParseDiagnostic> {
-    let mut parser = Parser::new();
-    parser
-        .set_language(&tree_sitter_sequel::LANGUAGE.into())
-        .expect("Error loading SQL grammar");
-    let tree = parser
+    let tree = init_test_parser()
         .parse(source, None)
         .expect("SQL parse should return a tree (possibly with ERROR nodes)");
     let mut diagnostics = parse_diagnostics_for_tree(&tree);
@@ -532,6 +528,57 @@ fn tsql_administration_fixture_parses_cleanly() {
     );
 }
 
+#[test]
+fn bracketed_names_and_subscripts_keep_their_roles_after_punctuation() {
+    let source = "SELECT f([1], [2]), (a)[1], t.[3] FROM dbo.t;";
+    let tree = init_test_parser().parse(source, None).unwrap();
+    let root = tree.root_node();
+    assert!(!root.has_error(), "{}", root.to_sexp());
+    for (text, kind) in [
+        ("[1]", "identifier"),
+        ("[2]", "identifier"),
+        ("(a)[1]", "subscript"),
+        ("[3]", "identifier"),
+    ] {
+        let start = source.find(text).unwrap();
+        let node = root
+            .named_descendant_for_byte_range(start, start + text.len())
+            .unwrap();
+        assert_eq!(node.kind(), kind, "{text}");
+    }
+}
+
+#[test]
+fn numeric_type_modifiers_preserve_size_precision_and_scale() {
+    let source = "CREATE TABLE t (x int(8) unsigned zerofill, y int zerofill, z decimal(10,2));";
+    let tree = init_test_parser().parse(source, None).unwrap();
+    let root = tree.root_node();
+    assert!(!root.has_error(), "{}", root.to_sexp());
+    for (text, fields) in [
+        ("int(8) unsigned zerofill", &[("size", "8")][..]),
+        ("decimal(10,2)", &[("precision", "10"), ("scale", "2")][..]),
+    ] {
+        let start = source.find(text).unwrap();
+        let ty = root
+            .named_descendant_for_byte_range(start, start + text.len())
+            .unwrap();
+        for &(field, value) in fields {
+            let literal = ty.child_by_field_name(field).unwrap();
+            assert_eq!(literal.kind(), "literal");
+            assert_eq!(&source[literal.byte_range()], value);
+        }
+    }
+}
+
+#[test]
+fn missing_closing_parenthesis_points_to_the_end_of_the_expression() {
+    let diagnostics = parse_sql_diagnostics("SELECT (a+b*2 FROM x;");
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let missing = &diagnostics[0];
+    assert_eq!(missing.kind, ParseDiagnosticKind::Missing);
+    assert_eq!((missing.start_byte, missing.end_byte), (13, 13));
+}
+
 /// Tree-sitter stores a parse action index in 16 bits. The generator does not
 /// stop at a larger table, and the parser then reads the wrong actions.
 #[test]
@@ -542,12 +589,14 @@ fn vendored_grammar_parse_table_fits_its_index_type() {
     std::io::Seek::seek(&mut file, std::io::SeekFrom::End(-1_000_000)).unwrap();
     let mut tail = Vec::new();
     std::io::Read::read_to_end(&mut file, &mut tail).unwrap();
-    let last_action_index: usize = String::from_utf8_lossy(&tail)
-        .lines()
-        .filter_map(|line| line.strip_prefix("  [")?.split_once("] = {.entry"))
-        .filter_map(|(index, _)| index.parse().ok())
-        .next_back()
-        .unwrap();
-    assert!(last_action_index > 60_000);
+    let tail = String::from_utf8_lossy(&tail);
+    let (actions, _) = tail.rsplit_once("] = {.entry = ").unwrap();
+    let (_, index) = actions.rsplit_once("  [").unwrap();
+    let last_action_index: usize = index.parse().unwrap();
     assert!(last_action_index <= usize::from(u16::MAX));
+    const REVIEWED_LAST_INDEX: usize = 51_331;
+    assert!(
+        last_action_index <= REVIEWED_LAST_INDEX,
+        "SQL parse action index grew to {last_action_index}. Review the grammar and remaining space before raising the budget."
+    );
 }

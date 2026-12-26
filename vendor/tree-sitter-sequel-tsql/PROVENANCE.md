@@ -3,7 +3,7 @@
 This crate is based on `tree-sitter-sequel-tsql` 0.4.2 from
 `anortham/tree-sitter-sql`, upstream commit
 `63ea933e464813d01cab5d7febcb0f77409c247b` (MIT license). The local crate
-version `0.4.2-julie.4` identifies the grammar corrections maintained here.
+version `0.4.2-julie.5` identifies the grammar corrections maintained here.
 
 The Rust build script is formatted with the workspace's Rust toolchain; this
 does not change the grammar, generated parser, or scanner.
@@ -103,13 +103,16 @@ Regenerate the parser with tree-sitter CLI 0.26.11 from this directory:
 tree-sitter generate
 ```
 
-This takes about 6 minutes and 12.3 GB. Run one generation at a time, and no
-other build beside it.
+Version `0.4.2-julie.5` factors parentheses, dots, type sizes and standalone
+`ZEROFILL` into shared reductions. The source is the grammar at `d95d3120`
+plus the edits in this revision. Generation with ABI 14 took 6 minutes 34
+seconds and about 12 GiB. Run one generation at a time without other builds.
 
-The parse table can hold 65,535 action entries, and this version uses 65,128.
-Count them after each generation: the last index in `ts_parse_actions` in
-`src/parser.c` must stay below the limit. The decision document above gives the
-ways to add a form without new entries.
+The generated grammar and parser changed. The scanner and node types are
+byte-identical to the previous version. The last index in `ts_parse_actions`
+fell from 65,128 to 51,331. The SQL parse quality test requires review for
+any increase. See `docs/decisions/2026-12-26-sql-parse-action-budget.md`
+for the tradeoffs and comparison results.
 
 The consumer build uses the checked-in C parser and scanner and does not require
 the tree-sitter CLI. The upstream MIT license is preserved in `LICENSE`.

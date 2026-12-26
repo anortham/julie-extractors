@@ -88,6 +88,10 @@ In CI, the `Extractor Compatibility` job downloads the latest published release 
 
 classification: compatible
 
+SQL grammar `0.4.2-julie.5` shares parser actions for punctuation and numeric
+types. Malformed SQL can produce different diagnostic spans or recovered
+nodes. The parser inventory identifies the new grammar.
+
 The SQL scanner in `0.4.2-julie.4` preserves table references for same-line
 `fetch` and `delete` aliases before `FROM`. Start a separate statement on
 a new line or put a semicolon before it. Comments and strings no longer
