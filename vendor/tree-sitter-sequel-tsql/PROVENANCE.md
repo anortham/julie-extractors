@@ -3,7 +3,7 @@
 This crate is based on `tree-sitter-sequel-tsql` 0.4.2 from
 `anortham/tree-sitter-sql`, upstream commit
 `63ea933e464813d01cab5d7febcb0f77409c247b` (MIT license). The local crate
-version `0.4.2-julie.3` identifies the grammar corrections maintained here.
+version `0.4.2-julie.4` identifies the grammar corrections maintained here.
 
 The Rust build script is formatted with the workspace's Rust toolchain; this
 does not change the grammar, generated parser, or scanner.
@@ -64,6 +64,13 @@ Version `0.4.2-julie.3` adds these forms:
 - `CREATE EVENT`, inline indexes, `CREATE TABLE ... SELECT`, `#` comments,
   `INTO` at the end of a query, `INTO OUTFILE`, and methods of a value such as
   `CAST(a AS xml).value(...)`
+
+Version `0.4.2-julie.4` adds these scanner corrections:
+
+- `DELETE` and `FETCH` can be aliases before a clause on the same line. When
+  either word starts a new line, it remains a statement boundary.
+- Deserialized scanner state is reset when its lengths exceed the scanner's
+  fixed buffers.
 
 `UPDATE statistics s SET ...` updates a table with that name. The parser tries
 both meanings and prefers the table when a `SET` clause follows.

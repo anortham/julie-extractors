@@ -94,13 +94,22 @@ void tree_sitter_sql_external_scanner_deserialize(void *payload, const char *buf
   LexerState *state = (LexerState *)payload;
   reset(state);
   unsigned header = 2 + (unsigned)sizeof(state->recovery_mark);
-  if (length < header) return;
-  state->body_language = (uint8_t)buffer[0];
-  memcpy(&state->recovery_mark, buffer + 1, sizeof(state->recovery_mark));
-  state->delimiter_length = (uint8_t)buffer[header - 1];
-  memcpy(state->delimiter, buffer + header, state->delimiter_length);
-  header += state->delimiter_length;
+  if (length < header || length > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return;
+
+  uint8_t body_language = (uint8_t)buffer[0];
+  uint16_t recovery_mark;
+  memcpy(&recovery_mark, buffer + 1, sizeof(recovery_mark));
+  uint8_t delimiter_length = (uint8_t)buffer[header - 1];
+  if (body_language > LANGUAGE_FOREIGN || delimiter_length > MAX_DELIMITER_LENGTH ||
+      delimiter_length > length - header) return;
+  header += delimiter_length;
   unsigned tag_size = length - header;
+  if (tag_size > sizeof(state->tag) || tag_size % sizeof(state->tag[0]) != 0) return;
+
+  state->body_language = body_language;
+  state->recovery_mark = recovery_mark;
+  state->delimiter_length = delimiter_length;
+  memcpy(state->delimiter, buffer + header - delimiter_length, delimiter_length);
   state->tag_length = (uint16_t)(tag_size / sizeof(state->tag[0]));
   memcpy(state->tag, buffer + header, tag_size);
 }
@@ -465,14 +474,19 @@ static bool clause_follows_alias(TSLexer *lexer, const char *alias) {
 static bool scan_clause_word_alias(TSLexer *lexer, const char *word) {
   static const char *const words[] = {
     "option", "output", "pivot", "unpivot", "within", "offset", "indexed", "against", "ignore", "respect",
-    "xor", "regexp", "rlike", "glob", "lock",
+    "xor", "regexp", "rlike", "glob", "lock", "delete",
   };
   // `SET limit = 1` and `FETCH FROM c` start with these words.
   static const char *const statement_words[] = {"set", "use", "fetch"};
   if (WORD_IN(word, statement_words)) {
-    if (lexer->lookahead != ',' && lexer->lookahead != ')' && lexer->lookahead != ';') return false;
+    if (lexer->lookahead == ',' || lexer->lookahead == ')' || lexer->lookahead == ';') {
+      lexer->mark_end(lexer);
+      return finish(lexer, CLAUSE_WORD_ALIAS);
+    }
+    if (strcmp(word, "fetch") != 0) return false;
     lexer->mark_end(lexer);
-    return finish(lexer, CLAUSE_WORD_ALIAS);
+    if (!skip_spaces_and_comments(lexer)) return false;
+    return clause_follows_alias(lexer, word) && finish(lexer, CLAUSE_WORD_ALIAS);
   }
   if (!WORD_IN(word, words)) return false;
   lexer->mark_end(lexer);
@@ -738,7 +752,13 @@ static bool scan_boundary(LexerState *state, TSLexer *lexer, const bool *valid_s
     if (!first_on_line || !rest_of_line_closes_batch(lexer)) return false;
     return finish_empty(state, lexer, valid_symbols[BATCH_END] ? BATCH_END : STATEMENT_END);
   }
-  if (valid_symbols[CLAUSE_WORD_ALIAS] && scan_clause_word_alias(lexer, word)) return true;
+  if (valid_symbols[CLAUSE_WORD_ALIAS] &&
+      (strcmp(word, "delete") == 0 || strcmp(word, "fetch") == 0)) {
+    // INTO_CLAUSE distinguishes a SELECT list from a completed FROM clause.
+    if (valid_symbols[INTO_CLAUSE] && !first_on_line) return scan_clause_word_alias(lexer, word);
+  } else if (valid_symbols[CLAUSE_WORD_ALIAS] && scan_clause_word_alias(lexer, word)) {
+    return true;
+  }
   if (!starts_statement(lexer, word, first_on_line)) return false;
   if (valid_symbols[BODY_CONTINUES] && body_continues(lexer, word)) {
     return finish_empty(state, lexer, BODY_CONTINUES);

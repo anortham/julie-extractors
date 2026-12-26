@@ -13,9 +13,7 @@ use std::sync::LazyLock;
 use tree_sitter::Node;
 
 use super::SqlExtractor;
-use crate::sql::helpers::{
-    CREATE_VIEW_RE, is_tsql, normalize_sql_identifier, sql_string_literal_text,
-};
+use crate::sql::helpers::{CREATE_VIEW_RE, normalize_sql_identifier, sql_string_literal_text};
 
 static VIEW_FROM_ALIAS_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bFROM\s+[a-zA-Z_][a-zA-Z0-9_]*\s+[a-zA-Z_]").unwrap());
@@ -31,10 +29,9 @@ impl SqlExtractor {
         symbols: &mut Vec<Symbol>,
         parent_id: Option<&str>,
     ) {
-        let is_tsql = is_tsql(&self.base.content);
         for term in self.base.find_nodes_by_type(&select_node, "term") {
             let Some((alias, expression)) = written_alias(term)
-                .or_else(|| assigned_alias(term, &self.base.content).filter(|_| is_tsql))
+                .or_else(|| assigned_alias(term, &self.base.content).filter(|_| self.is_tsql))
             else {
                 continue;
             };

@@ -166,6 +166,12 @@ fn an_identity_by_default_is_not_a_default_value() {
 }
 
 #[test]
+fn nested_default_parentheses_are_preserved() {
+    let results = extract("CREATE TABLE t (a int DEFAULT ((0)));");
+    assert_eq!(signature(&results, "a"), "int DEFAULT ((0))");
+}
+
+#[test]
 fn braces_in_a_default_do_not_change_the_table_body() {
     let source = "CREATE TABLE c (\n    id bigint,\n    tags text[] DEFAULT '{}',\n    s jsonb DEFAULT '{}'\n);";
     let results = extract(source);

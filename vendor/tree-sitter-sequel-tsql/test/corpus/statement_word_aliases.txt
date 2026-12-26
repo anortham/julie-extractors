@@ -1,0 +1,75 @@
+================================================================================
+DELETE and FETCH can be select aliases before a clause
+================================================================================
+
+SELECT a delete FROM t
+SELECT a fetch FROM u
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier))
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier)))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier))
+          (identifier))))
+    (from
+      (keyword_from)
+      (relation
+        (object_reference
+          (identifier))))))
+
+================================================================================
+DELETE and FETCH from the next line start new statements
+================================================================================
+
+SELECT a
+DELETE FROM t
+SELECT b
+FETCH FROM c
+
+--------------------------------------------------------------------------------
+
+(program
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier))))))
+  (statement
+    (delete
+      (keyword_delete))
+    (from
+      (keyword_from)
+      (object_reference
+        (identifier))))
+  (statement
+    (select
+      (keyword_select)
+      (select_expression
+        (term
+          (field
+            (identifier))))))
+  (statement
+    (fetch_cursor_statement
+      (keyword_fetch)
+      (keyword_from)
+      (identifier))))

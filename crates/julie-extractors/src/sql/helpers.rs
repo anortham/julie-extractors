@@ -18,7 +18,7 @@ pub(super) static SQL_TYPE_RE: LazyLock<Regex> = LazyLock::new(|| {
 pub(super) static CREATE_VIEW_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"CREATE\s+VIEW\s+([a-zA-Z_][a-zA-Z0-9_]*)\s+AS").unwrap());
 
-/// Words and names that only T-SQL scripts hold.
+/// Dialect hints for distinguishing assigned aliases from comparisons.
 static TSQL_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?im)^[ \t]*GO[ \t]*\r?$|\bdbo\.|\[\w+\]\.\[|\bDECLARE\s+@|\bNVARCHAR\b|\bNOLOCK\b|\bCREATE\s+OR\s+ALTER\b",
@@ -26,8 +26,17 @@ static TSQL_RE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-pub(super) fn is_tsql(content: &str) -> bool {
-    TSQL_RE.is_match(content)
+pub(super) fn is_tsql(content: &str, root: tree_sitter::Node) -> bool {
+    TSQL_RE.find_iter(content).any(|hint| {
+        root.named_descendant_for_byte_range(hint.start(), hint.end())
+            .is_some_and(|node| {
+                !node.is_extra()
+                    && !matches!(
+                        node.kind(),
+                        "literal" | "string" | "string_literal" | "comment" | "marginalia"
+                    )
+            })
+    })
 }
 
 pub(crate) fn normalize_sql_identifier(raw: &str) -> String {
