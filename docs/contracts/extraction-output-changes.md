@@ -88,6 +88,11 @@ In CI, the `Extractor Compatibility` job downloads the latest published release 
 
 classification: compatible
 
+SQL scanner `0.4.2-julie.6` recognizes a module declaration immediately
+after a procedure's `END`, even when a later `GO` closes the batch. The
+preceding procedure's span and the ownership of references can change in
+scripts that omit a batch separator between modules.
+
 SQL grammar `0.4.2-julie.5` shares parser actions for punctuation and numeric
 types. Malformed SQL can produce different diagnostic spans or recovered
 nodes. The parser inventory identifies the new grammar.

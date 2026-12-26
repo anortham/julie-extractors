@@ -586,6 +586,25 @@ fn vendored_grammar_parse_table_fits_its_index_type() {
     let parser = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../vendor/tree-sitter-sequel-tsql/src/parser.c");
     let mut file = std::fs::File::open(parser).unwrap();
+    let mut header = [0; 1024];
+    std::io::Read::read_exact(&mut file, &mut header).unwrap();
+    let header = String::from_utf8_lossy(&header);
+    for (name, budget) in [("STATE_COUNT", 47_536), ("LARGE_STATE_COUNT", 15_058)] {
+        let prefix = format!("#define {name} ");
+        let count: usize = header
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(count <= usize::from(u16::MAX));
+        assert!(
+            count <= budget,
+            "SQL {name} grew to {count}. Review parser size before raising the budget."
+        );
+    }
+
     std::io::Seek::seek(&mut file, std::io::SeekFrom::End(-1_000_000)).unwrap();
     let mut tail = Vec::new();
     std::io::Read::read_to_end(&mut file, &mut tail).unwrap();
@@ -598,5 +617,29 @@ fn vendored_grammar_parse_table_fits_its_index_type() {
     assert!(
         last_action_index <= REVIEWED_LAST_INDEX,
         "SQL parse action index grew to {last_action_index}. Review the grammar and remaining space before raising the budget."
+    );
+}
+
+#[test]
+fn client_commands_at_file_start_allow_a_byte_order_mark() {
+    for command in [":r test.sql", ":setvar A 1", "DELIMITER //"] {
+        let terminator = if command.starts_with("DELIMITER") {
+            "//"
+        } else {
+            ";"
+        };
+        let source = format!("\u{feff}{command}\r\nSELECT 1{terminator}");
+        let tree = init_test_parser().parse(&source, None).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error(), "{}", root.to_sexp());
+        assert_eq!(root.named_child(0).unwrap().kind(), "client_command");
+    }
+}
+
+#[test]
+fn delimiter_columns_do_not_start_client_commands() {
+    assert_clean_parse(
+        "delimiter names",
+        "SELECT delimiter, delimiter, delimiter FROM t;",
     );
 }

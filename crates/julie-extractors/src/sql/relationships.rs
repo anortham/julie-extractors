@@ -20,6 +20,7 @@ pub(super) fn extract_relationships_internal(
     base: &mut BaseExtractor,
     node: Node,
     symbols: &[Symbol],
+    lookup: &super::references::DeclaredObjectIndex<'_>,
     relationships: &mut Vec<Relationship>,
     depth: u32,
 ) {
@@ -40,11 +41,11 @@ pub(super) fn extract_relationships_internal(
             // Check if this is a foreign key constraint
             let has_foreign = base.find_child_by_type(&node, "keyword_foreign");
             if has_foreign.is_some() {
-                extract_foreign_key_relationship(base, node, symbols, relationships);
+                extract_foreign_key_relationship(base, node, lookup, relationships);
             }
         }
         "foreign_key_constraint" | "references_clause" => {
-            extract_foreign_key_relationship(base, node, symbols, relationships);
+            extract_foreign_key_relationship(base, node, lookup, relationships);
         }
         // Inline REFERENCES on a column definition: tree-sitter-sequel does
         // not wrap the references in a dedicated `references_clause` node — it
@@ -58,10 +59,10 @@ pub(super) fn extract_relationships_internal(
                 .find_child_by_type(&node, "keyword_references")
                 .is_some() =>
         {
-            extract_foreign_key_relationship(base, node, symbols, relationships);
+            extract_foreign_key_relationship(base, node, lookup, relationships);
         }
         "join" | "join_clause" => {
-            extract_join_relationships(base, node, symbols, relationships);
+            extract_join_relationships(base, node, lookup, relationships);
         }
         _ => {}
     }
@@ -71,7 +72,7 @@ pub(super) fn extract_relationships_internal(
         return;
     };
     for child in node.children(&mut node.walk()) {
-        extract_relationships_internal(base, child, symbols, relationships, child_depth);
+        extract_relationships_internal(base, child, symbols, lookup, relationships, child_depth);
     }
 }
 
@@ -79,7 +80,7 @@ pub(super) fn extract_relationships_internal(
 pub(super) fn extract_foreign_key_relationship(
     base: &mut BaseExtractor,
     node: Node,
-    symbols: &[Symbol],
+    lookup: &super::references::DeclaredObjectIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     let references_keyword = base.find_child_by_type(&node, "keyword_references");
@@ -136,9 +137,8 @@ pub(super) fn extract_foreign_key_relationship(
     };
 
     let is_table = |symbol: &Symbol| symbol.kind == SymbolKind::Class;
-    let source_symbol = super::references::find_declared_object(symbols, &source_parts, is_table);
-    let target_symbol =
-        super::references::find_declared_object(symbols, &referenced_table_parts, is_table);
+    let source_symbol = lookup.find(&source_parts, is_table);
+    let target_symbol = lookup.find(&referenced_table_parts, is_table);
 
     let line_number = node.start_position().row as u32 + 1;
 
@@ -227,7 +227,7 @@ fn first_child_by_kind<'a>(node: Node<'a>, kind: &str) -> Option<Node<'a>> {
 fn table_symbol_from_relation<'a>(
     base: &BaseExtractor,
     relation_node: Node,
-    symbols: &'a [Symbol],
+    lookup: &super::references::DeclaredObjectIndex<'a>,
 ) -> Option<(&'a Symbol, String)> {
     let mut relation = relation_node;
     let object_reference = loop {
@@ -237,9 +237,7 @@ fn table_symbol_from_relation<'a>(
         }
     };
     let table_name = object_reference_name(base, object_reference)?;
-    let table_symbol = symbols
-        .iter()
-        .find(|s| s.name == table_name && s.kind == SymbolKind::Class)?;
+    let table_symbol = lookup.first_table_named(&table_name)?;
 
     Some((table_symbol, table_name))
 }
@@ -251,7 +249,7 @@ fn object_reference_name(base: &BaseExtractor, object_reference: Node) -> Option
 pub(super) fn extract_join_relationships(
     base: &mut BaseExtractor,
     node: Node,
-    symbols: &[Symbol],
+    lookup: &super::references::DeclaredObjectIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
     let Some(sources) = node
@@ -264,7 +262,7 @@ pub(super) fn extract_join_relationships(
         return;
     };
     let Some((source_symbol, _source_table_name)) =
-        table_symbol_from_relation(base, source_relation, symbols)
+        table_symbol_from_relation(base, source_relation, lookup)
     else {
         return;
     };
@@ -272,7 +270,7 @@ pub(super) fn extract_join_relationships(
         return;
     };
     let Some((target_symbol, target_table_name)) =
-        table_symbol_from_relation(base, target_relation, symbols)
+        table_symbol_from_relation(base, target_relation, lookup)
     else {
         return;
     };

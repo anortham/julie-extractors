@@ -3,7 +3,7 @@
 This crate is based on `tree-sitter-sequel-tsql` 0.4.2 from
 `anortham/tree-sitter-sql`, upstream commit
 `63ea933e464813d01cab5d7febcb0f77409c247b` (MIT license). The local crate
-version `0.4.2-julie.5` identifies the grammar corrections maintained here.
+version `0.4.2-julie.6` identifies the grammar corrections maintained here.
 
 The Rust build script is formatted with the workspace's Rust toolchain; this
 does not change the grammar, generated parser, or scanner.
@@ -113,6 +113,11 @@ byte-identical to the previous version. The last index in `ts_parse_actions`
 fell from 65,128 to 51,331. The SQL parse quality test requires review for
 any increase. See `docs/decisions/2026-12-26-sql-parse-action-budget.md`
 for the tradeoffs and comparison results.
+
+Version `0.4.2-julie.6` changes only the scanner. It avoids computing the
+column for every occurrence of a client command on a long line and reuses
+the word after `CREATE` or `ALTER` to recognize a new module immediately.
+The generated files are unchanged.
 
 The consumer build uses the checked-in C parser and scanner and does not require
 the tree-sitter CLI. The upstream MIT license is preserved in `LICENSE`.

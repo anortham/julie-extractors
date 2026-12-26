@@ -96,7 +96,15 @@ pub fn collect_sql_structural_facts(
     }
 
     let mut facts = Vec::new();
-    collect_sql_node(tree.root_node(), &[], file_path, content, &mut facts, 0);
+    collect_sql_node(
+        tree.root_node(),
+        &mut Vec::new(),
+        0..0,
+        file_path,
+        content,
+        &mut facts,
+        0,
+    );
     attach_containing_symbols(&mut facts, symbols);
     sort_structural_facts(&mut facts);
     facts
@@ -112,11 +120,10 @@ pub(crate) fn sql_structural_fact_pattern_ids_for_language(
     }
 }
 
-/// Collect the facts of `node` and its descendants. `earlier` holds the
-/// siblings before `node`.
-fn collect_sql_node(
-    node: Node<'_>,
-    earlier: &[Node<'_>],
+fn collect_sql_node<'tree>(
+    node: Node<'tree>,
+    siblings: &mut Vec<Node<'tree>>,
+    earlier: std::ops::Range<usize>,
     file_path: &str,
     content: &str,
     facts: &mut Vec<StructuralFact>,
@@ -193,12 +200,12 @@ fn collect_sql_node(
             }
         }
         "cte" => {
-            if let Some(fact) = cte_fact(file_path, content, node, earlier) {
+            if let Some(fact) = cte_fact(file_path, content, node, &siblings[earlier]) {
                 facts.push(fact);
             }
         }
         "join" | "cross_join" | "apply_join" | "lateral_join" | "lateral_cross_join" => {
-            facts.push(join_fact(file_path, content, node, earlier));
+            facts.push(join_fact(file_path, content, node, &siblings[earlier]));
         }
         "transaction" | "tsql_transaction_action" => {
             if let Some(fact) = transaction_fact(file_path, content, node) {
@@ -251,20 +258,32 @@ fn collect_sql_node(
     let Some(child_depth) = child_tree_depth(depth) else {
         return;
     };
-    let children: Vec<Node<'_>> = node.children(&mut node.walk()).collect();
-    for (index, child) in children.iter().enumerate() {
+    if node.child_count() == 0 {
+        return;
+    }
+    let start = siblings.len();
+    siblings.extend(node.children(&mut node.walk()));
+    let end = siblings.len();
+    for index in start..end {
+        let child = siblings[index];
         if child.kind() == "select" {
-            facts.push(select_query_fact(file_path, *child, &children[index + 1..]));
+            facts.push(select_query_fact(
+                file_path,
+                child,
+                &siblings[index + 1..end],
+            ));
         }
         collect_sql_node(
-            *child,
-            &children[..index],
+            child,
+            siblings,
+            start..index,
             file_path,
             content,
             facts,
             child_depth,
         );
     }
+    siblings.truncate(start);
 }
 
 /// The members of a table's column list. A column that follows a constraint is

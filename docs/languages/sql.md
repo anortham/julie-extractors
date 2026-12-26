@@ -22,7 +22,8 @@ MySQL `# text` line. A `#` is not a comment in `#temp` or in `a # b`.
 
 Statements do not need a `;` between them. A `GO` line ends a T-SQL batch.
 Statements after the `END` of a T-SQL procedure belong to the procedure until
-the next `GO`.
+the next `GO` unless another module declaration starts first, such as
+`CREATE PROCEDURE` or `ALTER VIEW`.
 
 ## Symbols
 

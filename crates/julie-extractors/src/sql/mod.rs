@@ -221,20 +221,49 @@ impl SqlExtractor {
         }
     }
 
+    pub(crate) fn extract_relationships_and_identifiers(
+        &mut self,
+        tree: &Tree,
+        symbols: &[Symbol],
+        include_identifiers: bool,
+    ) -> (Vec<Relationship>, Vec<Identifier>) {
+        let scopes = aliases::QueryScopes::from_tree(&self.base, tree.root_node());
+        let relationships = self.relationships_in_scopes(tree, symbols, &scopes);
+        let identifiers = if include_identifiers {
+            self.identifiers_in_scopes(tree, symbols, &scopes)
+        } else {
+            Vec::new()
+        };
+        (relationships, identifiers)
+    }
+
     pub fn extract_relationships(&mut self, tree: &Tree, symbols: &[Symbol]) -> Vec<Relationship> {
+        let scopes = aliases::QueryScopes::from_tree(&self.base, tree.root_node());
+        self.relationships_in_scopes(tree, symbols, &scopes)
+    }
+
+    fn relationships_in_scopes(
+        &mut self,
+        tree: &Tree,
+        symbols: &[Symbol],
+        scopes: &aliases::QueryScopes,
+    ) -> Vec<Relationship> {
         let mut relationships = Vec::new();
+        let declared = references::DeclaredObjectIndex::new(symbols);
         relationships::extract_relationships_internal(
             &mut self.base,
             tree.root_node(),
             symbols,
+            &declared,
             &mut relationships,
             0,
         );
         references::extract_object_reference_relationships(
             &mut self.base,
             tree.root_node(),
-            symbols,
             &mut relationships,
+            scopes,
+            &declared,
         );
         relationships
     }
@@ -285,13 +314,22 @@ impl SqlExtractor {
 
     /// Extract all identifier usages (function calls, member access, etc.)
     pub fn extract_identifiers(&mut self, tree: &Tree, symbols: &[Symbol]) -> Vec<Identifier> {
+        let scopes = aliases::QueryScopes::from_tree(&self.base, tree.root_node());
+        self.identifiers_in_scopes(tree, symbols, &scopes)
+    }
+
+    fn identifiers_in_scopes(
+        &mut self,
+        tree: &Tree,
+        symbols: &[Symbol],
+        scopes: &aliases::QueryScopes,
+    ) -> Vec<Identifier> {
         let containing_symbols = self.base.containing_symbol_index(symbols);
         self.routine_variables = identifiers::routine_variables(symbols);
-        let scopes = aliases::QueryScopes::from_tree(&self.base, tree.root_node());
         self.walk_tree_for_identifiers(
             tree.root_node(),
             &containing_symbols,
-            &scopes,
+            scopes,
             identifiers::Surroundings::ROOT,
             0,
         );

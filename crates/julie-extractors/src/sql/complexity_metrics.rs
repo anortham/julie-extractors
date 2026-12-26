@@ -34,6 +34,16 @@ pub fn collect_complexity_metrics(
 ) -> Vec<ComplexityMetric> {
     let mut metrics = Vec::new();
     let root = tree.root_node();
+    let line_starts = crate::base::extractor::content_line_starts(source);
+    let mut parameter_counts = HashMap::<&str, u32>::new();
+    for symbol in symbols
+        .iter()
+        .filter(|symbol| metadata_flag(symbol, "isParameter"))
+    {
+        if let Some(parent_id) = symbol.parent_id.as_deref() {
+            *parameter_counts.entry(parent_id).or_default() += 1;
+        }
+    }
     let file_span = NormalizedSpan::from_node(&root);
     metrics.push(metric_for_scope(
         file_path,
@@ -48,9 +58,13 @@ pub fn collect_complexity_metrics(
     ));
 
     for symbol in symbols.iter().filter(|symbol| has_symbol_metric(symbol)) {
-        let span = metric_span_for_symbol(tree, source, symbol);
-        let parameter_count =
-            (symbol.kind == SymbolKind::Function).then(|| routine_parameter_count(symbols, symbol));
+        let span = metric_span_for_symbol(tree, source, &line_starts, symbol);
+        let parameter_count = (symbol.kind == SymbolKind::Function).then(|| {
+            parameter_counts
+                .get(symbol.id.as_str())
+                .copied()
+                .unwrap_or(0)
+        });
         metrics.push(metric_for_scope(
             file_path,
             MetricScopeInput {
@@ -179,8 +193,25 @@ fn collect_stats(
         return;
     };
 
+    if node.child_count() == 0 {
+        return;
+    }
     let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
+    let found = if node.start_byte() < span.start_byte as usize {
+        cursor
+            .goto_first_child_for_byte(span.start_byte as usize)
+            .is_some()
+    } else {
+        cursor.goto_first_child()
+    };
+    if !found {
+        return;
+    }
+    loop {
+        let child = cursor.node();
+        if child.start_byte() >= span.end_byte as usize {
+            break;
+        }
         collect_stats(
             child,
             Some(node),
@@ -190,6 +221,9 @@ fn collect_stats(
             child_depth,
             stats,
         );
+        if !cursor.goto_next_sibling() {
+            break;
+        }
     }
 }
 
@@ -281,16 +315,6 @@ fn has_symbol_metric(symbol: &Symbol) -> bool {
     ) || metadata_flag(symbol, "isView")
 }
 
-fn routine_parameter_count(symbols: &[Symbol], routine: &Symbol) -> u32 {
-    symbols
-        .iter()
-        .filter(|symbol| {
-            symbol.parent_id.as_deref() == Some(routine.id.as_str())
-                && metadata_flag(symbol, "isParameter")
-        })
-        .count() as u32
-}
-
 fn metadata_flag(symbol: &Symbol, key: &str) -> bool {
     symbol
         .metadata
@@ -300,14 +324,21 @@ fn metadata_flag(symbol: &Symbol, key: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn metric_span_for_symbol(tree: &Tree, source: &str, symbol: &Symbol) -> NormalizedSpan {
+fn metric_span_for_symbol(
+    tree: &Tree,
+    source: &str,
+    line_starts: &[usize],
+    symbol: &Symbol,
+) -> NormalizedSpan {
     let declaration_span = symbol_span(symbol);
     if let Some(body) = symbol.body_span
         && body_covers_meaningful_share(declaration_span, body)
     {
         return body;
     }
-    if let Some(block_span) = enclosing_routine_body_span(tree, source, declaration_span) {
+    if let Some(block_span) =
+        enclosing_routine_body_span(tree, source, line_starts, declaration_span)
+    {
         return block_span;
     }
     declaration_span
@@ -316,6 +347,7 @@ fn metric_span_for_symbol(tree: &Tree, source: &str, symbol: &Symbol) -> Normali
 fn enclosing_routine_body_span(
     tree: &Tree,
     source: &str,
+    line_starts: &[usize],
     declaration_span: NormalizedSpan,
 ) -> Option<NormalizedSpan> {
     let anchor = declaration_span.start_byte as usize;
@@ -325,7 +357,7 @@ fn enclosing_routine_body_span(
     let mut current = Some(node);
     let mut best: Option<NormalizedSpan> = None;
     while let Some(node) = current {
-        if let Some(span) = routine_body_span_from_node(node, source) {
+        if let Some(span) = routine_body_span_from_node(node, source, line_starts) {
             let contains_declaration_start = span.start_byte <= declaration_span.start_byte
                 && span.end_byte > declaration_span.start_byte;
             if contains_declaration_start {
@@ -343,7 +375,11 @@ fn enclosing_routine_body_span(
     best
 }
 
-fn routine_body_span_from_node(node: Node<'_>, source: &str) -> Option<NormalizedSpan> {
+fn routine_body_span_from_node(
+    node: Node<'_>,
+    source: &str,
+    line_starts: &[usize],
+) -> Option<NormalizedSpan> {
     if matches!(
         node.kind(),
         "compound_statement"
@@ -361,7 +397,12 @@ fn routine_body_span_from_node(node: Node<'_>, source: &str) -> Option<Normalize
         } else {
             node.end_byte()
         };
-        return NormalizedSpan::from_content_range(source, node.start_byte(), end_byte);
+        return NormalizedSpan::from_content_range_with_line_starts(
+            source,
+            line_starts,
+            node.start_byte(),
+            end_byte,
+        );
     }
 
     if node.kind() != "ERROR" {
@@ -383,7 +424,7 @@ fn routine_body_span_from_node(node: Node<'_>, source: &str) -> Option<Normalize
             .parent()
             .is_some_and(|parent| parent.kind() == "program")
     {
-        return expand_split_routine_span(node, source);
+        return expand_split_routine_span(node, source, line_starts);
     }
 
     None
@@ -396,7 +437,11 @@ fn is_sql_routine_declaration_text(text: &str) -> bool {
         || upper.contains("CREATE PROCEDURE")
 }
 
-fn expand_split_routine_span(start_node: Node<'_>, source: &str) -> Option<NormalizedSpan> {
+fn expand_split_routine_span(
+    start_node: Node<'_>,
+    source: &str,
+    line_starts: &[usize],
+) -> Option<NormalizedSpan> {
     let start_byte = start_node.start_byte();
     let mut end_byte = start_node.end_byte();
     let mut sibling = start_node.next_sibling();
@@ -408,5 +453,5 @@ fn expand_split_routine_span(start_node: Node<'_>, source: &str) -> Option<Norma
         }
         sibling = sib.next_sibling();
     }
-    NormalizedSpan::from_content_range(source, start_byte, end_byte)
+    NormalizedSpan::from_content_range_with_line_starts(source, line_starts, start_byte, end_byte)
 }

@@ -394,3 +394,58 @@ CREATE TABLE audit.Events (
         Some(vec!["identity".to_string()])
     );
 }
+
+#[test]
+fn repeated_names_keep_schema_ambiguity_and_cte_shadowing_local() {
+    let results = extract(
+        "CREATE TABLE a.items (id INT);
+         CREATE TABLE b.items (id INT);
+         CREATE VIEW shadowed AS WITH items AS (SELECT 1 AS id) SELECT id FROM items;
+         CREATE VIEW ambiguous AS SELECT id FROM items;
+         CREATE VIEW qualified AS SELECT id FROM b.items;",
+    );
+    assert!(results.parse_diagnostics.is_empty());
+    let target = results
+        .symbols
+        .iter()
+        .find(|s| s.name == "items" && metadata_str(s, "schema") == Some("b"))
+        .unwrap();
+    let owner = named(&results, "qualified");
+    assert!(
+        results
+            .relationships
+            .iter()
+            .any(|edge| edge.from_symbol_id == owner.id && edge.to_symbol_id == target.id)
+    );
+    assert_eq!(
+        pending_namespace(&results, RelationshipKind::References, "ambiguous", "items"),
+        Some(vec![])
+    );
+    assert_eq!(
+        pending_namespace(&results, RelationshipKind::References, "shadowed", "items"),
+        None
+    );
+}
+
+#[test]
+fn adjacent_modules_before_go_own_their_own_references() {
+    let results = extract(
+        "CREATE TABLE first_source (id int); CREATE TABLE second_source (id int);\nGO\n\
+         CREATE PROCEDURE p AS BEGIN SELECT id FROM first_source; END; \
+         CREATE PROCEDURE q AS BEGIN SELECT id FROM second_source; END;\nGO",
+    );
+    assert!(results.parse_diagnostics.is_empty());
+    assert!(has_edge(
+        &results,
+        RelationshipKind::References,
+        "p",
+        "first_source"
+    ));
+    assert!(has_edge(
+        &results,
+        RelationshipKind::References,
+        "q",
+        "second_source"
+    ));
+    assert!(named(&results, "p").end_byte <= named(&results, "q").start_byte);
+}

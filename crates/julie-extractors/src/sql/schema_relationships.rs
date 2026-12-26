@@ -149,7 +149,7 @@ fn push_table_relationship_at_byte(
         relationships,
         source_symbol,
         target_symbol,
-        line_number_for_byte(base, relationship_byte),
+        line_number_for_byte(base.line_starts(), relationship_byte),
         relationship_byte,
         relationship_type,
         target_table_name,
@@ -192,8 +192,9 @@ fn push_table_relationship_at_line(
         kind: RelationshipKind::References,
         file_path: base.file_path.clone(),
         line_number,
-        span: crate::base::NormalizedSpan::from_content_range(
+        span: crate::base::NormalizedSpan::from_content_range_with_line_starts(
             &base.content,
+            base.line_starts(),
             relationship_byte,
             relationship_byte + target_table_name.len(),
         ),
@@ -203,12 +204,6 @@ fn push_table_relationship_at_line(
     });
 }
 
-fn line_number_for_byte(base: &BaseExtractor, byte_offset: usize) -> u32 {
-    base.content
-        .as_bytes()
-        .iter()
-        .take(byte_offset)
-        .filter(|byte| **byte == b'\n')
-        .count() as u32
-        + 1
+fn line_number_for_byte(line_starts: &[usize], byte_offset: usize) -> u32 {
+    line_starts.partition_point(|line_start| *line_start <= byte_offset) as u32
 }

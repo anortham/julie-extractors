@@ -24,6 +24,12 @@ lists and projections. A scanner token after `::type` also misread aliases.
 The last action index fell to 51,331, leaving 14,204 available. The SQL test
 checks both the 16-bit limit and this reviewed maximum. Before raising the
 maximum, compare trees and extracted rows and record the cost here.
+State IDs also use 16 bits. The same test checks the reviewed state count
+of 47,536 and the 15,058 large states. Each large state adds a dense row of
+1,421 two-byte entries. On Linux, the compiled parser object grew from
+42.68 MB to 46.40 MB. Measure memory and parse time on large scripts before
+sharing more punctuation rules.
+
 The generated C file grew from 75,831,164 to 81,946,606 bytes because the
 parser now uses more states. The scanner, runtime and node schema are unchanged.
 

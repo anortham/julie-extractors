@@ -496,7 +496,14 @@ static bool scan_clause_word_alias(TSLexer *lexer, const char *word) {
   return (ends || clause_follows_alias(lexer, word)) && finish(lexer, CLAUSE_WORD_ALIAS);
 }
 
-static bool starts_statement(TSLexer *lexer, const char *word, bool first_on_line) {
+static bool is_module_keyword(const char *word) {
+  static const char *const modules[] = {
+    "procedure", "proc", "function", "view", "trigger", "schema", "or",
+  };
+  return WORD_IN(word, modules);
+}
+
+static bool starts_statement(TSLexer *lexer, const char *word, bool first_on_line, bool *starts_module) {
   static const char *const reserved[] = {
     "select", "insert", "update", "delete", "merge", "create", "alter", "drop",
     "truncate", "exec", "execute", "if", "while", "begin", "end", "else",
@@ -515,13 +522,19 @@ static bool starts_statement(TSLexer *lexer, const char *word, bool first_on_lin
   static const char *const complete[] = {"return", "throw", "break", "continue"};
   static const char *const unreserved[] = {"revert", "checkpoint", "reconfigure", "dbcc", "kill", "backup", "restore"};
   char next[MAX_WORD_LENGTH + 1];
+  if (starts_module != NULL) *starts_module = false;
 
   if (WORD_IN(word, reserved)) {
     if (!skip_spaces_and_comments(lexer)) return true;
     if (lexer->lookahead == ',') return false;
     if (WORD_IN(word, block_edges) && lexer->lookahead == ')') return false;
     if (WORD_IN(word, before_clause)) return true;
-    return !(read_word(lexer, next) && WORD_IN(next, clauses));
+    bool has_next = read_word(lexer, next);
+    if (has_next && starts_module != NULL &&
+        (strcmp(word, "create") == 0 || strcmp(word, "alter") == 0)) {
+      *starts_module = is_module_keyword(next);
+    }
+    return !(has_next && WORD_IN(next, clauses));
   }
   if (WORD_IN(word, contextual)) {
     if (WORD_IN(word, unreserved) && !first_on_line) return false;
@@ -571,20 +584,21 @@ static bool starts_statement(TSLexer *lexer, const char *word, bool first_on_lin
 
 // Module declarations must be the first statement of a T-SQL batch.
 static bool declares_module(TSLexer *lexer, const char *word) {
-  static const char *const modules[] = {
-    "procedure", "proc", "function", "view", "trigger", "schema", "or",
-  };
   if (strcmp(word, "create") != 0 && strcmp(word, "alter") != 0) return false;
   char next[MAX_WORD_LENGTH + 1];
   skip_spaces(lexer);
-  return read_word(lexer, next) && WORD_IN(next, modules);
+  return read_word(lexer, next) && is_module_keyword(next);
 }
 
 // Statements after the `END` of a T-SQL procedure belong to the procedure until
 // the next `GO`. A module declaration before that `GO` shows that the script
 // does not separate its batches. `word` starts a statement.
-static bool body_continues(TSLexer *lexer, char word[MAX_WORD_LENGTH + 1]) {
-  if (declares_module(lexer, word)) return false;
+static bool body_continues(
+  TSLexer *lexer,
+  char word[MAX_WORD_LENGTH + 1],
+  bool starts_module
+) {
+  if (starts_module) return false;
   while (!lexer->eof(lexer)) {
     if (lexer->lookahead != '\n') {
       advance(lexer);
@@ -632,8 +646,9 @@ static void skip_blanks(TSLexer *lexer) {
 // Whether the word that ends here started its line. The first line of a file
 // has no line break before it. The column is slow to compute on a long line, so
 // callers check the word first.
-static bool word_starts_line(TSLexer *lexer, bool first_on_line, const char *word) {
-  return first_on_line || lexer->get_column(lexer) == strlen(word);
+static bool word_starts_line(TSLexer *lexer, bool first_on_line, bool may_start_line, const char *word) {
+  return first_on_line ||
+         (may_start_line && lexer->get_column(lexer) == strlen(word));
 }
 
 // The text after `DELIMITER`. Only a text without letters, digits and quotes
@@ -659,12 +674,12 @@ static bool scan_delimiter_line(LexerState *state, TSLexer *lexer) {
 }
 
 // sqlcmd: `:setvar name value`, `:r file.sql`, `:on error exit`.
-static bool scan_sqlcmd_line(TSLexer *lexer, bool first_on_line) {
+static bool scan_sqlcmd_line(TSLexer *lexer, bool first_on_line, bool may_start_line) {
   static const char *const words[] = {":setvar", ":connect", ":listvar", ":serverlist", ":quit", ":on", ":r"};
   char word[MAX_WORD_LENGTH + 2] = ":";
   advance(lexer);
   if (!read_word(lexer, word + 1) || !WORD_IN(word, words)) return false;
-  if (!word_starts_line(lexer, first_on_line, word)) return false;
+  if (!word_starts_line(lexer, first_on_line, may_start_line, word)) return false;
   bool is_command = strcmp(word, ":on") != 0 && strcmp(word, ":r") != 0;
   if (strcmp(word, ":on") == 0) {
     skip_blanks(lexer);
@@ -700,8 +715,15 @@ static bool at_custom_delimiter(const LexerState *state, TSLexer *lexer) {
   return state->delimiter_length != 0;
 }
 
-static bool scan_boundary(LexerState *state, TSLexer *lexer, const bool *valid_symbols, bool first_on_line) {
+static bool scan_boundary(
+  LexerState *state,
+  TSLexer *lexer,
+  const bool *valid_symbols,
+  bool first_on_line,
+  bool may_start_line
+) {
   bool statement_end = valid_symbols[STATEMENT_END];
+  bool starts_module;
   char word[MAX_WORD_LENGTH + 1];
 
   if (lexer->eof(lexer)) {
@@ -717,8 +739,8 @@ static bool scan_boundary(LexerState *state, TSLexer *lexer, const bool *valid_s
         if (valid_symbols[ELSE_SEPARATOR] && strcmp(word, "else") == 0) {
           return finish_empty(state, lexer, ELSE_SEPARATOR);
         }
-        if (valid_symbols[BODY_CONTINUES] && starts_statement(lexer, word, true) &&
-            body_continues(lexer, word)) {
+        if (valid_symbols[BODY_CONTINUES] && starts_statement(lexer, word, true, &starts_module) &&
+            body_continues(lexer, word, starts_module)) {
           return finish_empty(state, lexer, BODY_CONTINUES);
         }
       }
@@ -728,7 +750,8 @@ static bool scan_boundary(LexerState *state, TSLexer *lexer, const bool *valid_s
   if (lexer->lookahead == ')') return statement_end && finish_empty(state, lexer, STATEMENT_END);
 
   if (!read_word(lexer, word)) return false;
-  if (strcmp(word, "delimiter") == 0 && word_starts_line(lexer, first_on_line, word)) {
+  if (strcmp(word, "delimiter") == 0 &&
+      word_starts_line(lexer, first_on_line, may_start_line, word)) {
     return scan_delimiter_line(state, lexer);
   }
   if (statement_end && lexer->lookahead == ':') {
@@ -759,8 +782,8 @@ static bool scan_boundary(LexerState *state, TSLexer *lexer, const bool *valid_s
   } else if (valid_symbols[CLAUSE_WORD_ALIAS] && scan_clause_word_alias(lexer, word)) {
     return true;
   }
-  if (!starts_statement(lexer, word, first_on_line)) return false;
-  if (valid_symbols[BODY_CONTINUES] && body_continues(lexer, word)) {
+  if (!starts_statement(lexer, word, first_on_line, &starts_module)) return false;
+  if (valid_symbols[BODY_CONTINUES] && body_continues(lexer, word, starts_module)) {
     return finish_empty(state, lexer, BODY_CONTINUES);
   }
   return statement_end && finish_empty(state, lexer, STATEMENT_END);
@@ -775,7 +798,7 @@ static bool scan_recovery_point(LexerState *state, TSLexer *lexer, bool first_on
     if (!read_word(lexer, word)) return false;
     for (const char *c = word; *c != '\0'; c++) hash = (hash ^ (uint32_t)(unsigned char)*c) * 16777619u;
     bool is_batch_end = strcmp(word, "go") == 0 && first_on_line && rest_of_line_closes_batch(lexer);
-    if (!is_batch_end && !starts_statement(lexer, word, first_on_line)) return false;
+    if (!is_batch_end && !starts_statement(lexer, word, first_on_line, NULL)) return false;
   }
   for (unsigned i = 0; i < 32 && !lexer->eof(lexer); i++) {
     hash = (hash ^ (uint32_t)lexer->lookahead) * 16777619u;
@@ -874,7 +897,7 @@ static bool ends_statement_text(TSLexer *lexer, const char *word, const char *pr
     skip_spaces(lexer);
     return !read_word(lexer, next) || !WORD_IN(next, actions);
   }
-  return starts_statement(lexer, word, true);
+  return starts_statement(lexer, word, true, NULL);
 }
 
 // Reads a statement up to its delimiter or to the next statement. `ends_empty`
@@ -946,6 +969,8 @@ bool tree_sitter_sql_external_scanner_scan(void *payload, TSLexer *lexer, const 
                   valid_symbols[BATCH_END] || valid_symbols[SCRIPT_END] || valid_symbols[BODY_CONTINUES] || valid_symbols[CLAUSE_WORD_ALIAS];
 
   lexer->mark_end(lexer);
+  // Tree-sitter skips a leading BOM before the first scanner call.
+  bool may_start_line = valid_symbols[ITEM_START] || lexer->is_at_included_range_start(lexer);
   bool first_on_line = false;
   while (!lexer->eof(lexer) && is_space(lexer->lookahead)) {
     if (lexer->lookahead == '\n') first_on_line = true;
@@ -963,7 +988,9 @@ bool tree_sitter_sql_external_scanner_scan(void *payload, TSLexer *lexer, const 
     state->body_language = LANGUAGE_UNKNOWN;
     return finish(lexer, CUSTOM_DELIMITER);
   }
-  if (lexer->lookahead == ':' && valid_symbols[CLIENT_COMMAND]) return scan_sqlcmd_line(lexer, first_on_line);
+  if (lexer->lookahead == ':' && valid_symbols[CLIENT_COMMAND]) {
+    return scan_sqlcmd_line(lexer, first_on_line, may_start_line);
+  }
   if (lexer->lookahead == '\\' && valid_symbols[CLIENT_COMMAND]) {
     if (!valid_symbols[STATEMENT_END] || recovering) return scan_psql_command(lexer);
     return finish_empty(state, lexer, STATEMENT_END);
@@ -1001,11 +1028,12 @@ bool tree_sitter_sql_external_scanner_scan(void *payload, TSLexer *lexer, const 
     if (lower(lexer->lookahead) == 'd' && valid_symbols[CLIENT_COMMAND]) {
       char word[MAX_WORD_LENGTH + 1];
       return read_word(lexer, word) && strcmp(word, "delimiter") == 0 &&
-             word_starts_line(lexer, first_on_line, word) && scan_delimiter_line(state, lexer);
+             word_starts_line(lexer, first_on_line, may_start_line, word) &&
+             scan_delimiter_line(state, lexer);
     }
     return valid_symbols[RANGE_START] && scan_range_start(lexer);
   }
 
   return recovering ? scan_recovery_point(state, lexer, first_on_line)
-                    : scan_boundary(state, lexer, valid_symbols, first_on_line);
+                    : scan_boundary(state, lexer, valid_symbols, first_on_line, may_start_line);
 }

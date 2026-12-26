@@ -145,8 +145,9 @@ pub(super) fn extract_bare_tsql_parameters(
         return;
     };
     for parameter in bare_tsql_parameters(base, &routine_node) {
-        let Some(span) = crate::base::NormalizedSpan::from_content_range(
+        let Some(span) = crate::base::NormalizedSpan::from_content_range_with_line_starts(
             &base.content,
+            base.line_starts(),
             parameter.start,
             parameter.start + parameter.text.len(),
         ) else {
