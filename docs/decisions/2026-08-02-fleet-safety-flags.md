@@ -19,6 +19,15 @@ rule is satisfied by construction rather than by per-language verification.
 
 ## Decision 1 — every flag is opt-in with unchanged default behavior
 
+> **Superseded 2026-12-27 for spool ownership and removal.** A scan without
+> `--spool-dir` now writes a sentinel-backed spool in the system temporary
+> directory and removes unowned spools there. The unchanged-default rule
+> protected callers during the flag rollout. Those callers now pass the flag, and
+> the rule left the spool of every killed flagless scan on disk for ever. The
+> flag now only chooses the directory. Candidacy and locking (decisions 2 to 2b)
+> are unchanged, so live scans and files without a sentinel are still safe.
+> `--progress-file` and `--parent-pid` stay opt-in.
+
 An absent flag opens no file, starts no thread, and issues no extra syscall. The
 artifact, the report, the exit code, and the filesystem side effects of a scan
 without the flags are what they were before the flags existed. Contract tests

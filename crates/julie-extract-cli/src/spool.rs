@@ -16,8 +16,8 @@
 //!
 //! Removal candidacy is therefore structural rather than a matter of operator
 //! discipline: only a locked-sentinel-backed spool name is a candidate, so a
-//! spool written without `--spool-dir`, or on a filesystem where locking is
-//! unavailable, can never be removed by anyone. Retirement runs the same way in
+//! spool written on a filesystem where locking is unavailable can never be
+//! removed by anyone. Retirement runs the same way in
 //! reverse: the sentinel is removed only once its spool is gone, because it is
 //! the only thing that keeps a surviving spool removable.
 //!
@@ -26,9 +26,8 @@
 //! over NFS can each believe they own a sentinel, and only the minimum-age veto
 //! stands between them. Give each machine its own spool directory.
 //!
-//! Both halves are opt-in through `--spool-dir`. Without the flag the spool
-//! lands in the system temporary directory with no sentinel and nothing is ever
-//! removed, which is byte-for-byte what a scan did before the flag existed.
+//! `--spool-dir` only chooses the directory. Without the flag the spool is owned
+//! and reaped the same way in the system temporary directory.
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -36,8 +35,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use julie_extract_artifact::writer::{ArtifactFileSpool, ArtifactSpoolError};
 
-/// Spools no sentinel can vouch for. Used without `--spool-dir`, and as the
-/// fallback when a sentinel cannot be locked. Never a removal candidate.
+/// Spools no sentinel can vouch for: the fallback when a sentinel cannot be
+/// locked. Never a removal candidate.
 const SPOOL_PREFIX: &str = "julie-extract-scan-spool-";
 
 /// Spools that own a locked sentinel. The only shape removal will consider.
@@ -106,10 +105,10 @@ impl ScanSpool {
         self.spool.len()
     }
 
-    /// Whether `--spool-dir` was given but its sentinel could not be locked, so
+    /// Whether the spool directory's sentinel could not be locked, so
     /// this spool fell back to a name no reaper will ever consider. The caller
-    /// surfaces it as a warning: an operator who adopted the flag to stop a leak
-    /// otherwise has no way to learn the protection is inert.
+    /// surfaces it as a warning: an operator otherwise has no way to learn the
+    /// leak protection is inert.
     pub(crate) fn ownership_lock_unavailable(&self) -> bool {
         self.ownership_lock_unavailable
     }
@@ -190,12 +189,10 @@ fn create_scan_spool_with(
 ) -> Result<ScanSpool, ArtifactSpoolError> {
     let pid = std::process::id();
     let nanos = spool_nanos();
-    let Some(dir) = spool_dir else {
-        return unowned_scan_spool(&std::env::temp_dir(), pid, nanos, false, create_spool);
-    };
+    let dir = &scan_spool_dir(spool_dir);
     // A directory that cannot carry a lock (some NFS and FUSE scratch mounts
     // return ENOLCK) falls back to the non-candidate name rather than failing the
-    // scan: the flag exists to make concurrent scans safer, and refusing to run
+    // scan: the lock exists to make concurrent scans safer, and refusing to run
     // would trade a leak for an outage. The fallback spool is still removed by
     // this scan's own `Drop`, and no reaper can ever consider it.
     let Some(sentinel) = acquire_sentinel(dir, pid, nanos) else {
@@ -215,6 +212,11 @@ fn create_scan_spool_with(
             Err(error)
         }
     }
+}
+
+/// The directory a scan spools into, and therefore the one it reaps.
+pub(crate) fn scan_spool_dir(spool_dir: Option<&Path>) -> PathBuf {
+    spool_dir.map_or_else(std::env::temp_dir, Path::to_path_buf)
 }
 
 fn unowned_scan_spool(
@@ -434,19 +436,17 @@ mod tests {
     }
 
     #[test]
-    fn a_spool_created_without_a_spool_dir_lands_in_the_system_temporary_directory() {
+    fn a_spool_created_without_a_spool_dir_is_an_owned_pair_in_the_system_temporary_directory() {
         let spool = create_scan_spool(None, None).unwrap();
 
+        let sentinel = spool.sentinel_path().unwrap();
         assert_eq!(spool.path().parent(), Some(std::env::temp_dir().as_path()));
-        assert_eq!(spool.sentinel_path(), None);
+        assert_eq!(sentinel.parent(), spool.path().parent());
         assert_eq!(
-            owned_spool_name_for_sentinel(&format!(
-                "{}{SENTINEL_SUFFIX}",
-                spool.path().file_name().unwrap().to_str().unwrap()
-            )),
-            None,
-            "a flagless spool name must never be a removal candidate"
+            owned_spool_name_for_sentinel(sentinel.file_name().unwrap().to_str().unwrap()),
+            spool.path().file_name().unwrap().to_str()
         );
+        assert_eq!(probe_sentinel_owner(sentinel), SpoolOwner::Held);
     }
 
     #[test]
@@ -658,7 +658,7 @@ mod tests {
         );
         assert!(
             flagless_shape.exists(),
-            "a spool written without --spool-dir is never a candidate"
+            "a spool with the unowned name shape is never a candidate"
         );
     }
 

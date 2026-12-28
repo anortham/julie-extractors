@@ -585,10 +585,10 @@ extracted as source — but the exclusion is invisible in the counts, so a
 `--spool-dir` pointed at a source directory would otherwise produce a clean `ok`
 report and an artifact silently missing that subtree. A dedicated scratch
 directory such as `$ROOT/.spool` excludes no content and is not warned about.
-`spool_lock_unavailable` is emitted by `scan` when `--spool-dir` could not carry
+`spool_lock_unavailable` is emitted by `scan` when its spool directory (`--spool-dir`,
+or the system temporary directory) could not carry
 an ownership lock. The scan is unaffected and falls back to a spool name no
-later scan will ever remove, so the leak protection the flag was adopted for is
-inert for this scan.
+later scan will ever remove, so leak protection is inert for this scan.
 Both spool warnings describe how the scan was configured rather than what it
 found, so once determined they appear on every report the scan emits — `ok`,
 `partial`, `failed`, and the `parent_exited` abort alike. A scan that fails

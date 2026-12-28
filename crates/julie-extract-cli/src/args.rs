@@ -51,8 +51,8 @@ pub struct ScanArgs {
     #[arg(long, short = 'j', default_value_t = 0)]
     pub jobs: usize,
     /// Directory to hold this scan's extraction spool file, created when missing.
-    /// Also enables startup removal of spool files in it that no live scan owns.
-    /// Absent = the system temporary directory, with no locking and no removal.
+    /// Defaults to the system temporary directory. A scan removes spool files
+    /// there that no live scan owns.
     #[arg(long)]
     pub spool_dir: Option<PathBuf>,
     /// Append live scan progress records to this JSONL file. The name must be
