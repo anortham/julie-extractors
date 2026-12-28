@@ -3109,7 +3109,7 @@ fn scan_startup_keeps_a_sentinel_whose_spool_it_could_not_remove() {
 }
 
 #[test]
-fn scan_without_a_spool_dir_never_touches_a_planted_spool() {
+fn scan_without_a_spool_dir_leaves_spools_in_other_folders_alone() {
     let fixture = FixtureRoot::new();
     let spool_dir = fixture.path("spools");
     std::fs::create_dir_all(&spool_dir).unwrap();
@@ -3127,7 +3127,7 @@ fn scan_without_a_spool_dir_never_touches_a_planted_spool() {
 
     assert!(
         unowned.exists() && unowned_sentinel.exists(),
-        "reaping is opt-in; a scan without --spool-dir must remove nothing"
+        "a scan without --spool-dir must reap only the system temp folder"
     );
 }
 
