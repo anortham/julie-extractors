@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use tree_sitter::{Node, Tree, TreeCursor};
 
-use crate::base::{Identifier, IdentifierKind};
+use crate::base::{Identifier, IdentifierKind, SymbolKind};
 use crate::csharp::preprocessor::is_directive_line;
 
 struct ArgumentSummary {
@@ -132,11 +132,16 @@ fn dispatch_parameter(subscript: Node<'_>, source: &[u8]) -> Option<serde_json::
         return None;
     }
     let parameters = function.child_by_field_name("parameters")?;
+    let table = subscript.child_by_field_name("object")?;
+    if table.kind() != "identifier" {
+        return None;
+    }
+    let table_name = table.utf8_text(source).ok()?;
     let mut cursor = parameters.walk();
-    for (position, item) in parameters
+    let mut parameter_position = None;
+    for (index, item) in parameters
         .named_children(&mut cursor)
         .filter(|n| !n.is_extra())
-        .take(16)
         .enumerate()
     {
         let parameter = if item.kind() == "required_parameter" {
@@ -147,11 +152,15 @@ fn dispatch_parameter(subscript: Node<'_>, source: &[u8]) -> Option<serde_json::
         if parameter.kind() != "identifier" {
             return None;
         }
-        if parameter.utf8_text(source).ok()? == name {
-            return Some(serde_json::json!({"name":name,"position":position}));
+        let parameter_name = parameter.utf8_text(source).ok()?;
+        if parameter_name == table_name {
+            return None;
+        }
+        if index < 16 && parameter_name == name {
+            parameter_position = Some(index);
         }
     }
-    None
+    parameter_position.map(|position| serde_json::json!({"name":name,"position":position}))
 }
 
 fn grammar_language(language: &str) -> &str {
@@ -864,6 +873,7 @@ pub(crate) fn dispatch_tables(
     }
     for symbol in symbols {
         if symbol.parent_id.is_none()
+            && symbol.kind == SymbolKind::Variable
             && let Some(Some(entries)) = tables.get_mut(symbol.name.as_str())
         {
             symbol

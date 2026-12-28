@@ -99,6 +99,9 @@ fn test_public_contract_version_marks_current_fact_families() {
         "razor-aspnetcore-v1",
         "sql-administration-syntax-v1",
         "sql-script-syntax-v1",
+        "ecmascript-dispatch-v1",
+        "typescript-commonjs-bindings-v1",
+        "python-allocation-return-v1",
     ] {
         assert!(
             version.contains(marker),

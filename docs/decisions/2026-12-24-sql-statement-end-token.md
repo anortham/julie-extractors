@@ -34,11 +34,10 @@ It does the same for a reserved word such as `execute`: before `FROM`, `WHERE` o
 
 ### The parse table has a hard limit
 
-Tree-sitter stores the index of a parse action in 16 bits. A table with more
-than 65,535 action entries does not work. The last index in the grammar is
-65,128, so only about 400 are free. A test in `tests/sql/parse_quality.rs` checks
-the limit. Before you add a form, look for a solution in the
-scanner or in the Rust extractor.
+Tree-sitter stores the index of a parse action in 16 bits. The last index
+reached 65,128, leaving only 407 free. The subsequent
+[grammar optimization](2026-12-26-sql-parse-action-budget.md) lowered it
+to 51,331. A test in `tests/sql/parse_quality.rs` checks the reviewed budget.
 
 The word `INTO` shows how one form can use the whole budget. PostgreSQL permits
 `SELECT ... FROM t INTO x`. A grammar rule for `INTO` at the end of a query gave

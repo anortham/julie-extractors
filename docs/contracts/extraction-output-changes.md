@@ -84,6 +84,32 @@ artifacts and both dumps for inspection), `--max-diff-rows <n>`.
 In CI, the `Extractor Compatibility` job downloads the latest published release for
 `x86_64-unknown-linux-gnu` and runs the same command.
 
+## 3.17.2
+
+classification: compatible
+
+SQL scanner `0.4.2-julie.6` recognizes a module declaration immediately
+after a procedure's `END`, even when a later `GO` closes the batch. The
+preceding procedure's span and the ownership of references can change in
+scripts that omit a batch separator between modules.
+
+SQL grammar `0.4.2-julie.5` shares parser actions for punctuation and numeric
+types. Malformed SQL can produce different diagnostic spans or recovered
+nodes. The parser inventory identifies the new grammar.
+
+The SQL scanner in `0.4.2-julie.4` preserves table references for same-line
+`fetch` and `delete` aliases before `FROM`. Start a separate statement on
+a new line or put a semicolon before it. Comments and strings no longer
+supply T-SQL hints for assigned aliases. SQL signatures preserve nested
+default parentheses, and later column constraints no longer inherit the
+`DEFAULT` literal carrier.
+
+JavaScript and TypeScript dispatch entries exclude tables shadowed by
+parameters and attach to the value declaration when a type shares its name.
+The extraction fingerprint also accounts for the 3.16.0 dispatch, CommonJS
+and Python allocation facts. Run `julie-extract scan --force` before
+incremental use with the changed extractor.
+
 ## 3.17.0
 
 classification: compatible

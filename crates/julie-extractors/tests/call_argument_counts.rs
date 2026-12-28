@@ -2,7 +2,9 @@ use std::path::Path;
 #[cfg(feature = "test-perf")]
 use std::time::{Duration, Instant};
 
-use julie_extractors::{ExtractionLevel, IdentifierKind, extract_canonical_for_language_at};
+use julie_extractors::{
+    ExtractionLevel, IdentifierKind, SymbolKind, extract_canonical_for_language_at,
+};
 use serde_json::Value;
 
 type Expected = (&'static str, Option<u64>, bool);
@@ -2376,6 +2378,65 @@ fn dispatch_entries_require_static_unique_keys() {
             }
         }
     }
+}
+
+#[test]
+fn dispatch_entries_ignore_shadowed_tables_and_type_only_symbols() {
+    let source =
+        "const table = { hot: format };\nfunction route(table, key) { return table[key](); }";
+    let result = extract_canonical_for_language_at(
+        "javascript",
+        "sample.js",
+        source,
+        Path::new("."),
+        ExtractionLevel::Full,
+    )
+    .unwrap();
+    let table = result
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "table" && symbol.parent_id.is_none())
+        .unwrap();
+    assert!(
+        table
+            .metadata
+            .as_ref()
+            .is_none_or(|metadata| !metadata.contains_key("dispatch_entries"))
+    );
+
+    let source = "interface table { hot: () => void }\nconst table = { hot: format };\nfunction route(key: string) { return table[key](); }";
+    let result = extract_canonical_for_language_at(
+        "typescript",
+        "sample.ts",
+        source,
+        Path::new("."),
+        ExtractionLevel::Full,
+    )
+    .unwrap();
+    let type_table = result
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "table" && symbol.kind == SymbolKind::Interface)
+        .unwrap();
+    let value_table = result
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "table" && symbol.kind == SymbolKind::Variable)
+        .unwrap();
+    assert!(
+        type_table
+            .metadata
+            .as_ref()
+            .is_none_or(|metadata| !metadata.contains_key("dispatch_entries"))
+    );
+    assert_eq!(
+        value_table
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("dispatch_entries"))
+            .unwrap()["hot"]["value"],
+        "format"
+    );
 }
 
 #[test]

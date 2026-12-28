@@ -22,7 +22,8 @@ MySQL `# text` line. A `#` is not a comment in `#temp` or in `a # b`.
 
 Statements do not need a `;` between them. A `GO` line ends a T-SQL batch.
 Statements after the `END` of a T-SQL procedure belong to the procedure until
-the next `GO`.
+the next `GO` unless another module declaration starts first, such as
+`CREATE PROCEDURE` or `ALTER VIEW`.
 
 ## Symbols
 
@@ -209,10 +210,11 @@ around it keep their rows:
 - SQLite: `a NOT NULL` as an expression (`a NOTNULL` and `a IS NOT NULL` parse),
   and `END` in place of `COMMIT`. Also a `$name` parameter.
 - Oracle: `CONNECT BY` and the `(+)` join operator.
-- The words `fetch`, `set` and `use` as an alias without quotes or `AS`, unless a
-  `,`, `)` or `;` follows directly. The word `delete` as an alias before `FROM`
-  starts a `DELETE FROM` statement. `SELECT a delete FROM t` and `SELECT a fetch
-  FROM t` give no diagnostic but lose the table reference.
+- The words `set` and `use` as an alias without quotes or `AS`, unless a `,`,
+  `)` or `;` follows directly. `delete` and `fetch` can be aliases before a
+  clause in a same-line select list. When a query has no `FROM`, put a
+  semicolon or newline before a separate `DELETE` or `FETCH` statement.
+  For example, write `SELECT a; FETCH NEXT FROM c`.
 - A table with the name `current` as a qualifier (`current.a`), and
   `UPDATE` or `DELETE` of a table with the name `ignore`, `quick` or
   `low_priority` when no `FROM` stands before it. MySQL uses these words as

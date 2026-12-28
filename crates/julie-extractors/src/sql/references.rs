@@ -14,7 +14,7 @@ use crate::sql::aliases::QueryScopes;
 use crate::sql::helpers::normalize_sql_identifier;
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -137,10 +137,20 @@ pub(super) fn find_declared_object<'a>(
     accepts: impl Fn(&Symbol) -> bool,
 ) -> Option<&'a Symbol> {
     let (name, qualifiers) = parts.split_last()?;
-    let schema = qualifiers.last();
-    let mut matches = symbols.iter().filter(|symbol| {
-        symbol.name == *name
-            && accepts(symbol)
+    unique_declared(
+        symbols.iter().filter(|symbol| symbol.name == *name),
+        qualifiers.last().map(String::as_str),
+        accepts,
+    )
+}
+
+fn unique_declared<'a>(
+    symbols: impl Iterator<Item = &'a Symbol>,
+    schema: Option<&str>,
+    accepts: impl Fn(&Symbol) -> bool,
+) -> Option<&'a Symbol> {
+    let mut matches = symbols.filter(|symbol| {
+        accepts(symbol)
             && match (schema, metadata_str(symbol, "schema")) {
                 (Some(wanted), Some(declared)) => wanted == declared,
                 _ => true,
@@ -150,14 +160,141 @@ pub(super) fn find_declared_object<'a>(
     matches.next().is_none().then_some(first)
 }
 
+pub(super) struct DeclaredObjectIndex<'a> {
+    by_name: HashMap<&'a str, Vec<&'a Symbol>>,
+    ctes_by_name: HashMap<&'a str, Vec<&'a Symbol>>,
+    variables_by_owner: HashMap<&'a str, HashSet<String>>,
+    owners: Vec<OwnerInterval<'a>>,
+}
+
+struct OwnerInterval<'a> {
+    max_end: u32,
+    order: usize,
+    symbol: &'a Symbol,
+}
+
+impl<'a> DeclaredObjectIndex<'a> {
+    pub(super) fn new(symbols: &'a [Symbol]) -> Self {
+        let mut by_name: HashMap<&str, Vec<&Symbol>> = HashMap::new();
+        let mut ctes_by_name: HashMap<&str, Vec<&Symbol>> = HashMap::new();
+        let mut variables_by_owner: HashMap<&str, HashSet<String>> = HashMap::new();
+        let mut owners = Vec::new();
+        for (order, symbol) in symbols.iter().enumerate() {
+            if matches!(symbol.kind, SymbolKind::Class | SymbolKind::Interface)
+                || is_routine(symbol)
+                || is_table_like(symbol)
+            {
+                by_name.entry(&symbol.name).or_default().push(symbol);
+            }
+            if metadata_flag(symbol, "isCte") {
+                ctes_by_name
+                    .entry(symbol.name.as_str())
+                    .or_default()
+                    .push(symbol);
+            }
+            if symbol.kind == SymbolKind::Variable
+                && let Some(owner) = symbol.parent_id.as_deref()
+            {
+                variables_by_owner
+                    .entry(owner)
+                    .or_default()
+                    .insert(symbol.name.to_ascii_lowercase());
+            }
+            if is_owner(symbol) {
+                owners.push(OwnerInterval {
+                    order,
+                    symbol,
+                    max_end: 0,
+                });
+            }
+        }
+        owners.sort_by_key(|owner| owner.symbol.start_byte);
+        let mut max_end = 0;
+        for owner in &mut owners {
+            max_end = max_end.max(owner.symbol.end_byte);
+            owner.max_end = max_end;
+        }
+        for ctes in ctes_by_name.values_mut() {
+            ctes.sort_by_key(|cte| cte.start_byte);
+        }
+        Self {
+            by_name,
+            ctes_by_name,
+            variables_by_owner,
+            owners,
+        }
+    }
+
+    pub(super) fn find(
+        &self,
+        parts: &[String],
+        accepts: impl Fn(&Symbol) -> bool,
+    ) -> Option<&'a Symbol> {
+        let (name, qualifiers) = parts.split_last()?;
+        unique_declared(
+            self.by_name.get(name.as_str())?.iter().copied(),
+            qualifiers.last().map(String::as_str),
+            accepts,
+        )
+    }
+
+    pub(super) fn first_table_named(&self, name: &str) -> Option<&'a Symbol> {
+        self.by_name
+            .get(name)?
+            .iter()
+            .copied()
+            .find(|symbol| symbol.kind == SymbolKind::Class)
+    }
+
+    /// An earlier interval cannot contain the reference once its prefix maximum ends before it.
+    fn owning_object(&self, node: Node) -> Option<&'a Symbol> {
+        let span = (node.start_byte() as u32, node.end_byte() as u32);
+        let upper = self
+            .owners
+            .partition_point(|owner| owner.symbol.start_byte <= span.0);
+        self.owners[..upper]
+            .iter()
+            .rev()
+            .take_while(|owner| owner.max_end >= span.1)
+            .filter(|owner| owner.symbol.end_byte >= span.1)
+            .min_by_key(|owner| (owner.symbol.end_byte - owner.symbol.start_byte, owner.order))
+            .map(|owner| owner.symbol)
+    }
+
+    fn is_query_local_name(&self, owner: &Symbol, name: &str) -> bool {
+        self.ctes_by_name.get(name).is_some_and(|symbols| {
+            let first = symbols.partition_point(|cte| cte.start_byte < owner.start_byte);
+            symbols[first..]
+                .iter()
+                .take_while(|cte| cte.start_byte <= owner.end_byte)
+                .any(|cte| cte.end_byte <= owner.end_byte)
+        })
+    }
+
+    fn is_routine_variable(&self, owner: &Symbol, name: &str) -> bool {
+        self.variables_by_owner
+            .get(owner.id.as_str())
+            .is_some_and(|names| names.contains(&name.to_ascii_lowercase()))
+    }
+}
+
+fn is_owner(symbol: &Symbol) -> bool {
+    (is_routine(symbol)
+        || is_table_like(symbol)
+        || metadata_flag(symbol, "isTrigger")
+        || metadata_flag(symbol, "isEvent")
+        || metadata_flag(symbol, "isIndex"))
+        && !metadata_flag(symbol, "isCte")
+}
+
 pub(super) fn extract_object_reference_relationships(
     base: &mut BaseExtractor,
     root: Node,
-    symbols: &[Symbol],
     relationships: &mut Vec<Relationship>,
+    scopes: &QueryScopes,
+    lookup: &DeclaredObjectIndex<'_>,
 ) {
-    let scopes = QueryScopes::from_tree(base, root);
-    visit(base, root, None, &scopes, symbols, relationships, 0);
+    visit(base, root, None, scopes, lookup, relationships, 0);
 }
 
 fn visit(
@@ -165,7 +302,7 @@ fn visit(
     node: Node,
     parent: Option<Node>,
     scopes: &QueryScopes,
-    symbols: &[Symbol],
+    lookup: &DeclaredObjectIndex<'_>,
     relationships: &mut Vec<Relationship>,
     depth: u32,
 ) {
@@ -177,13 +314,13 @@ fn visit(
         && let Some(role) = parent.and_then(|parent| object_reference_role(node, parent))
     {
         let parts = object_reference_parts(base, node);
-        record_reference(base, node, parts, role, symbols, relationships);
+        record_reference(base, node, parts, role, lookup, relationships);
     }
     if node.kind() == "field" && scopes.names_created_table(node) {
         let parts = created_table_parts(base, node);
-        if !is_routine_variable(symbols, node, &parts) {
+        if !is_routine_variable(lookup, node, &parts) {
             let role = ObjectReferenceRole::Table;
-            record_reference(base, node, parts, role, symbols, relationships);
+            record_reference(base, node, parts, role, lookup, relationships);
         }
     }
     let Some(child_depth) = child_tree_depth(depth) else {
@@ -196,7 +333,7 @@ fn visit(
             child,
             Some(node),
             scopes,
-            symbols,
+            lookup,
             relationships,
             child_depth,
         );
@@ -218,17 +355,13 @@ fn created_table_parts(base: &BaseExtractor, field: Node) -> Vec<String> {
 }
 
 /// `SELECT ... INTO total` fills a variable when the routine declares it.
-fn is_routine_variable(symbols: &[Symbol], node: Node, parts: &[String]) -> bool {
+fn is_routine_variable(lookup: &DeclaredObjectIndex<'_>, node: Node, parts: &[String]) -> bool {
     let [name] = parts else {
         return false;
     };
-    owning_object(symbols, node).is_some_and(|owner| {
-        symbols.iter().any(|symbol| {
-            symbol.kind == SymbolKind::Variable
-                && symbol.parent_id.as_ref() == Some(&owner.id)
-                && symbol.name.eq_ignore_ascii_case(name)
-        })
-    })
+    lookup
+        .owning_object(node)
+        .is_some_and(|owner| lookup.is_routine_variable(owner, name))
 }
 
 fn record_reference(
@@ -236,10 +369,10 @@ fn record_reference(
     node: Node,
     parts: Vec<String>,
     role: ObjectReferenceRole,
-    symbols: &[Symbol],
+    lookup: &DeclaredObjectIndex<'_>,
     relationships: &mut Vec<Relationship>,
 ) {
-    let Some(owner) = owning_object(symbols, node) else {
+    let Some(owner) = lookup.owning_object(node) else {
         return;
     };
     let Some(terminal_name) = parts.last().cloned() else {
@@ -249,19 +382,16 @@ fn record_reference(
         return;
     }
     let (kind, target) = match role {
-        ObjectReferenceRole::Call => (
-            RelationshipKind::Calls,
-            find_declared_object(symbols, &parts, is_routine),
-        ),
+        ObjectReferenceRole::Call => (RelationshipKind::Calls, lookup.find(&parts, is_routine)),
         ObjectReferenceRole::Table | ObjectReferenceRole::TriggerTarget => {
-            if is_query_local_name(symbols, owner, &terminal_name)
+            if lookup.is_query_local_name(owner, &terminal_name)
                 || (metadata_flag(owner, "isTrigger") && is_trigger_pseudo_table(&terminal_name))
             {
                 return;
             }
             (
                 RelationshipKind::References,
-                find_declared_object(symbols, &parts, is_table_like),
+                lookup.find(&parts, is_table_like),
             )
         }
     };
@@ -330,35 +460,6 @@ fn table_relationship_type(owner: &Symbol, role: ObjectReferenceRole) -> &'stati
     } else {
         "table_reference"
     }
-}
-
-/// The innermost routine, view, trigger, event, index, or table whose span holds
-/// `node`.
-fn owning_object<'a>(symbols: &'a [Symbol], node: Node) -> Option<&'a Symbol> {
-    let (start, end) = (node.start_byte() as u32, node.end_byte() as u32);
-    symbols
-        .iter()
-        .filter(|symbol| {
-            (is_routine(symbol)
-                || is_table_like(symbol)
-                || metadata_flag(symbol, "isTrigger")
-                || metadata_flag(symbol, "isEvent")
-                || metadata_flag(symbol, "isIndex"))
-                && !metadata_flag(symbol, "isCte")
-                && symbol.start_byte <= start
-                && end <= symbol.end_byte
-        })
-        .min_by_key(|symbol| symbol.end_byte - symbol.start_byte)
-}
-
-/// A CTE declared inside the owning object shadows any table of that name.
-fn is_query_local_name(symbols: &[Symbol], owner: &Symbol, name: &str) -> bool {
-    symbols.iter().any(|symbol| {
-        symbol.name == name
-            && metadata_flag(symbol, "isCte")
-            && owner.start_byte <= symbol.start_byte
-            && symbol.end_byte <= owner.end_byte
-    })
 }
 
 /// T-SQL `inserted`/`deleted` rows exist only inside a trigger body.

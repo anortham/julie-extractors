@@ -602,3 +602,25 @@ fn recovered_tsql_trigger_is_named_and_targets_its_table() {
     assert_eq!(fact_strings(fact[0], "events"), vec!["insert", "update"]);
     assert_eq!(metadata_str(fact[0], "target_table"), Some("Orders"));
 }
+
+#[test]
+fn default_carrier_stops_before_following_column_constraints() {
+    let results = extract(
+        "CREATE TABLE t (name TEXT DEFAULT 'alice' CHECK(name <> 'nobody') COMMENT 'user name', note TEXT CONSTRAINT df DEFAULT /* fallback */ (lower('banana')) NOT NULL);",
+    );
+    assert!(results.parse_diagnostics.is_empty());
+    let carriers: Vec<_> = results
+        .literals
+        .iter()
+        .map(|literal| (literal.literal_text.as_str(), literal.carrier.as_deref()))
+        .collect();
+    assert_eq!(
+        carriers,
+        [
+            ("alice", Some("DEFAULT")),
+            ("nobody", Some("name")),
+            ("user name", Some("name")),
+            ("banana", Some("DEFAULT")),
+        ]
+    );
+}

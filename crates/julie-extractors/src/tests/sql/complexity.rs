@@ -101,3 +101,21 @@ END;
     );
     assert_eq!(function_metric.max_nesting_depth, 1);
 }
+
+#[test]
+fn adjacent_routines_keep_separate_parameters_and_decisions() {
+    let source = "CREATE PROCEDURE dbo.a @x int AS BEGIN SELECT 1; END;\r\nGO\r\n\
+                  CREATE PROCEDURE dbo.b @x int, @y int AS BEGIN SELECT 2 WHERE @x = @y; END;\r\nGO";
+    let results = extract("adjacent.sql", source);
+    assert!(results.parse_diagnostics.is_empty());
+    for (name, parameters, decisions) in [("a", 1, 0), ("b", 2, 1)] {
+        let symbol = results.symbols.iter().find(|s| s.name == name).unwrap();
+        let metric = results
+            .complexity_metrics
+            .iter()
+            .find(|m| m.symbol_id.as_ref() == Some(&symbol.id))
+            .unwrap();
+        assert_eq!(metric.parameter_count, Some(parameters));
+        assert_eq!(metric.decision_count, decisions);
+    }
+}

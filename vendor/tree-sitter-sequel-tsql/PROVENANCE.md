@@ -3,7 +3,7 @@
 This crate is based on `tree-sitter-sequel-tsql` 0.4.2 from
 `anortham/tree-sitter-sql`, upstream commit
 `63ea933e464813d01cab5d7febcb0f77409c247b` (MIT license). The local crate
-version `0.4.2-julie.3` identifies the grammar corrections maintained here.
+version `0.4.2-julie.6` identifies the grammar corrections maintained here.
 
 The Rust build script is formatted with the workspace's Rust toolchain; this
 does not change the grammar, generated parser, or scanner.
@@ -65,6 +65,13 @@ Version `0.4.2-julie.3` adds these forms:
   `INTO` at the end of a query, `INTO OUTFILE`, and methods of a value such as
   `CAST(a AS xml).value(...)`
 
+Version `0.4.2-julie.4` adds these scanner corrections:
+
+- `DELETE` and `FETCH` can be aliases before a clause on the same line. When
+  either word starts a new line, it remains a statement boundary.
+- Deserialized scanner state is reset when its lengths exceed the scanner's
+  fixed buffers.
+
 `UPDATE statistics s SET ...` updates a table with that name. The parser tries
 both meanings and prefers the table when a `SET` clause follows.
 
@@ -96,13 +103,21 @@ Regenerate the parser with tree-sitter CLI 0.26.11 from this directory:
 tree-sitter generate
 ```
 
-This takes about 6 minutes and 12.3 GB. Run one generation at a time, and no
-other build beside it.
+Version `0.4.2-julie.5` factors parentheses, dots, type sizes and standalone
+`ZEROFILL` into shared reductions. The source is the grammar at `d95d3120`
+plus the edits in this revision. Generation with ABI 14 took 6 minutes 34
+seconds and about 12 GiB. Run one generation at a time without other builds.
 
-The parse table can hold 65,535 action entries, and this version uses 65,128.
-Count them after each generation: the last index in `ts_parse_actions` in
-`src/parser.c` must stay below the limit. The decision document above gives the
-ways to add a form without new entries.
+The generated grammar and parser changed. The scanner and node types are
+byte-identical to the previous version. The last index in `ts_parse_actions`
+fell from 65,128 to 51,331. The SQL parse quality test requires review for
+any increase. See `docs/decisions/2026-12-26-sql-parse-action-budget.md`
+for the tradeoffs and comparison results.
+
+Version `0.4.2-julie.6` changes only the scanner. It avoids computing the
+column for every occurrence of a client command on a long line and reuses
+the word after `CREATE` or `ALTER` to recognize a new module immediately.
+The generated files are unchanged.
 
 The consumer build uses the checked-in C parser and scanner and does not require
 the tree-sitter CLI. The upstream MIT license is preserved in `LICENSE`.

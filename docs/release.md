@@ -160,11 +160,15 @@ tag runs derive the package version by stripping the leading `v`.
 The workflow builds `julie-extract` in release mode for six targets:
 
 - Linux x86_64: `x86_64-unknown-linux-gnu`
-- Linux ARM64: `aarch64-unknown-linux-gnu` (built on the native `ubuntu-24.04-arm` runner)
+- Linux ARM64: `aarch64-unknown-linux-gnu` (built on the native `ubuntu-22.04-arm` runner)
 - macOS Apple Silicon: `aarch64-apple-darwin`
 - macOS Intel: `x86_64-apple-darwin`
 - Windows x86_64: `x86_64-pc-windows-msvc`
 - Windows ARM64: `aarch64-pc-windows-msvc` (built on the native `windows-11-arm` runner)
+
+The Linux jobs run on Ubuntu 22.04 and check that the binary needs glibc 2.34 or earlier. On a newer
+image, the C code in mimalloc binds to `__isoc23_strtol` from glibc 2.38, and the binary does not start
+on Ubuntu 22.04, Debian 12 or RHEL 9.
 
 Each matrix job installs the target toolchain, builds with
 `cargo build --release --target <target> -p julie-extract-cli --bin
@@ -192,10 +196,14 @@ Historical v0.1.0 dogfood evidence: `docs/release-evidence/v0.1.0-dogfood.md`.
 Historical v0.1.0 release-candidate audit evidence:
 `docs/release-evidence/2026-06-01-v0-1-0-release-candidate-audit.md`.
 
-Current published release: `v3.17.0`.
+Current published release: `v3.17.2`.
 
 Current release notes and published evidence:
 
+- `docs/release-notes/v3.17.2.md`
+- `docs/release-evidence/2026-12-26-v3-17-2-release.md`
+- `docs/release-notes/v3.17.1.md`
+- `docs/release-evidence/2026-12-25-v3-17-1-release.md`
 - `docs/release-notes/v3.17.0.md`
 - `docs/release-evidence/2026-12-25-v3-17-0-release.md`
 - `docs/release-notes/v3.16.0.md`

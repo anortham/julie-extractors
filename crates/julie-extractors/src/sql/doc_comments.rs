@@ -14,6 +14,7 @@ use crate::base::{BaseExtractor, Symbol, SymbolKind};
 use crate::sql::helpers::sql_string_literal_text;
 use crate::sql::references::object_reference_parts;
 use crate::tree_traversal::{child_tree_depth, should_visit_tree_depth};
+use std::collections::HashMap;
 use tree_sitter::Node;
 
 pub(crate) fn find_sql_doc_comment(base: &BaseExtractor, node: Node) -> Option<String> {
@@ -69,17 +70,59 @@ fn is_comment(node: &Node) -> bool {
 pub(super) fn apply_catalog_comments(base: &BaseExtractor, root: Node, symbols: &mut [Symbol]) {
     let mut comments = Vec::new();
     collect_catalog_comments(base, root, &mut comments, 0);
+    if comments.is_empty() {
+        return;
+    }
+
+    let mut objects: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut fields = HashMap::new();
+    let mut locations = HashMap::new();
+    for (index, symbol) in symbols.iter().enumerate() {
+        locations
+            .entry((symbol.start_byte, &symbol.kind))
+            .or_insert(index);
+        if symbol.parent_id.is_none()
+            && matches!(
+                symbol.kind,
+                SymbolKind::Class | SymbolKind::Interface | SymbolKind::Function
+            )
+        {
+            objects.entry(&symbol.name).or_default().push(index);
+        }
+        if symbol.kind == SymbolKind::Field
+            && let Some(parent) = symbol.parent_id.as_deref()
+        {
+            fields
+                .entry((parent, symbol.name.as_str()))
+                .or_insert(index);
+        }
+    }
+    let find_object = |parts: &[String]| {
+        let (name, schema) = parts.split_last()?;
+        objects.get(name.as_str())?.iter().copied().find(|&index| {
+            match (schema.last(), symbol_schema(&symbols[index])) {
+                (Some(wanted), Some(declared)) => wanted == declared,
+                _ => true,
+            }
+        })
+    };
+    let mut updates = Vec::with_capacity(comments.len());
     for comment in comments {
         let target = match &comment.target {
-            CatalogTarget::Object(parts) => find_object(symbols, parts),
-            CatalogTarget::Column { table, column } => find_column(symbols, table, column),
-            CatalogTarget::Symbol(start_byte, kind) => symbols
-                .iter()
-                .position(|symbol| symbol.start_byte == *start_byte && symbol.kind == *kind),
+            CatalogTarget::Object(parts) => find_object(parts),
+            CatalogTarget::Column { table, column } => find_object(table).and_then(|index| {
+                fields
+                    .get(&(symbols[index].id.as_str(), column.as_str()))
+                    .copied()
+            }),
+            CatalogTarget::Symbol(start, kind) => locations.get(&(*start, kind)).copied(),
         };
         if let Some(index) = target {
-            symbols[index].doc_comment = Some(comment.text);
+            updates.push((index, comment.text));
         }
+    }
+    for (index, text) in updates {
+        symbols[index].doc_comment = Some(text);
     }
 }
 
@@ -176,31 +219,6 @@ fn table_comment_option(base: &BaseExtractor, option: Node) -> Option<CatalogCom
     Some(CatalogComment {
         target: CatalogTarget::Symbol(table.start_byte() as u32, SymbolKind::Class),
         text: sql_string_literal_text(&text)?,
-    })
-}
-
-fn find_object(symbols: &[Symbol], parts: &[String]) -> Option<usize> {
-    let (name, schema) = parts.split_last()?;
-    symbols.iter().position(|symbol| {
-        symbol.parent_id.is_none()
-            && symbol.name == *name
-            && matches!(
-                symbol.kind,
-                SymbolKind::Class | SymbolKind::Interface | SymbolKind::Function
-            )
-            && match (schema.last(), symbol_schema(symbol)) {
-                (Some(wanted), Some(declared)) => wanted == declared,
-                _ => true,
-            }
-    })
-}
-
-fn find_column(symbols: &[Symbol], table: &[String], column: &str) -> Option<usize> {
-    let table_id = symbols[find_object(symbols, table)?].id.clone();
-    symbols.iter().position(|symbol| {
-        symbol.kind == SymbolKind::Field
-            && symbol.name == column
-            && symbol.parent_id.as_deref() == Some(table_id.as_str())
     })
 }
 

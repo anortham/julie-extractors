@@ -1,9 +1,9 @@
 ---
 id: infer-local-types-from-call-initializers-in-every-
 title: Infer local types from call initializers in every language
-status: active
+status: archived
 created: 2026-09-23T23:59:14.530Z
-updated: 2026-09-24T11:28:44.571Z
+updated: 2026-12-27T22:55:37.000Z
 tags:
   - type-facts
   - code-kb

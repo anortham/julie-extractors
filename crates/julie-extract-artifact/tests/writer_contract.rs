@@ -15,6 +15,18 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[test]
+fn capability_gap_status_supports_both_string_conversions() {
+    for status in [CapabilityGapStatus::Open, CapabilityGapStatus::Exception] {
+        assert_eq!(CapabilityGapStatus::try_from(status.as_str()), Ok(status));
+        assert_eq!(status.as_str().parse(), Ok(status));
+    }
+    assert_eq!(
+        CapabilityGapStatus::try_from("closed").unwrap_err(),
+        "unknown capability gap status `closed`"
+    );
+}
+
+#[test]
 fn writer_canonicalizes_shared_exact_reference_sites_across_evidence_rows() {
     let mut writer = open_writer();
     let mut file = file_with_symbols(

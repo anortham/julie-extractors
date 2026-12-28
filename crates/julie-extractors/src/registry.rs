@@ -497,12 +497,8 @@ fn extract_sql(
         workspace_root,
     );
     let symbols = ext.extract_symbols(tree);
-    let relationships = ext.extract_relationships(tree, &symbols);
-    let identifiers = if level.includes_identifiers() {
-        ext.extract_identifiers(tree, &symbols)
-    } else {
-        Vec::new()
-    };
+    let (relationships, identifiers) =
+        ext.extract_relationships_and_identifiers(tree, &symbols, level.includes_identifiers());
     let types = ext.infer_types(&symbols);
     let pending_relationships = ext.base.take_pending_relationships();
     let structured_pending_relationships = ext.base.take_structured_pending_relationships();

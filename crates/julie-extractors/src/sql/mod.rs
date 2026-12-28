@@ -94,6 +94,7 @@ impl SqlExtractor {
 
     pub fn extract_symbols(&mut self, tree: &Tree) -> Vec<Symbol> {
         let mut symbols = Vec::new();
+        self.is_tsql = helpers::is_tsql(&self.base.content, tree.root_node());
         let pgtap_context = test_detection::PgTapContext::from_tree(&self.base, tree);
         self.visit_node(tree.root_node(), &mut symbols, None, 0, &pgtap_context);
         for column in symbols.iter_mut().filter(|symbol| {
@@ -220,20 +221,49 @@ impl SqlExtractor {
         }
     }
 
+    pub(crate) fn extract_relationships_and_identifiers(
+        &mut self,
+        tree: &Tree,
+        symbols: &[Symbol],
+        include_identifiers: bool,
+    ) -> (Vec<Relationship>, Vec<Identifier>) {
+        let scopes = aliases::QueryScopes::from_tree(&self.base, tree.root_node());
+        let relationships = self.relationships_in_scopes(tree, symbols, &scopes);
+        let identifiers = if include_identifiers {
+            self.identifiers_in_scopes(tree, symbols, &scopes)
+        } else {
+            Vec::new()
+        };
+        (relationships, identifiers)
+    }
+
     pub fn extract_relationships(&mut self, tree: &Tree, symbols: &[Symbol]) -> Vec<Relationship> {
+        let scopes = aliases::QueryScopes::from_tree(&self.base, tree.root_node());
+        self.relationships_in_scopes(tree, symbols, &scopes)
+    }
+
+    fn relationships_in_scopes(
+        &mut self,
+        tree: &Tree,
+        symbols: &[Symbol],
+        scopes: &aliases::QueryScopes,
+    ) -> Vec<Relationship> {
         let mut relationships = Vec::new();
+        let declared = references::DeclaredObjectIndex::new(symbols);
         relationships::extract_relationships_internal(
             &mut self.base,
             tree.root_node(),
             symbols,
+            &declared,
             &mut relationships,
             0,
         );
         references::extract_object_reference_relationships(
             &mut self.base,
             tree.root_node(),
-            symbols,
             &mut relationships,
+            scopes,
+            &declared,
         );
         relationships
     }
@@ -284,14 +314,22 @@ impl SqlExtractor {
 
     /// Extract all identifier usages (function calls, member access, etc.)
     pub fn extract_identifiers(&mut self, tree: &Tree, symbols: &[Symbol]) -> Vec<Identifier> {
-        let containing_symbols = self.base.containing_symbol_index(symbols);
-        self.is_tsql = helpers::is_tsql(&self.base.content);
-        self.routine_variables = identifiers::routine_variables(symbols);
         let scopes = aliases::QueryScopes::from_tree(&self.base, tree.root_node());
+        self.identifiers_in_scopes(tree, symbols, &scopes)
+    }
+
+    fn identifiers_in_scopes(
+        &mut self,
+        tree: &Tree,
+        symbols: &[Symbol],
+        scopes: &aliases::QueryScopes,
+    ) -> Vec<Identifier> {
+        let containing_symbols = self.base.containing_symbol_index(symbols);
+        self.routine_variables = identifiers::routine_variables(symbols);
         self.walk_tree_for_identifiers(
             tree.root_node(),
             &containing_symbols,
-            &scopes,
+            scopes,
             identifiers::Surroundings::ROOT,
             0,
         );
@@ -541,23 +579,13 @@ fn record_declared_schema(base: &BaseExtractor, node: tree_sitter::Node, symbol:
 }
 
 fn literal_is_in_default_clause(column: tree_sitter::Node, literal: tree_sitter::Node) -> bool {
-    let mut holder = Some(column);
-    while let Some(node) = holder {
-        let mut cursor = node.walk();
-        let earlier: Vec<_> = node
-            .children(&mut cursor)
-            .take_while(|child| child.start_byte() <= literal.start_byte())
-            .collect();
-        if earlier
-            .iter()
-            .any(|child| child.kind() == "keyword_default")
-        {
-            return true;
-        }
-        holder = earlier
-            .last()
-            .copied()
-            .filter(|child| child.kind() == "named_column_constraint");
-    }
-    false
+    let holder = column
+        .child_with_descendant(literal)
+        .filter(|child| child.kind() == "named_column_constraint")
+        .unwrap_or(column);
+    holder.named_children(&mut holder.walk()).any(|child| {
+        child.kind() == "keyword_default"
+            && constraints::default_value_range(child)
+                .is_some_and(|range| range.contains(&literal.start_byte()))
+    })
 }

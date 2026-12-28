@@ -308,6 +308,14 @@ impl CapabilityGapStatus {
     }
 }
 
+impl TryFrom<&str> for CapabilityGapStatus {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
 impl FromStr for CapabilityGapStatus {
     type Err = String;
 

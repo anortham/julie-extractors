@@ -5,6 +5,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn catalog_comments_follow_schema_and_last_assignment() {
+        let symbols = extract_symbols(
+            "CREATE TABLE a.items (id INT);
+             CREATE TABLE b.items (id INT);
+             COMMENT ON COLUMN b.items.id IS 'original';
+             COMMENT ON COLUMN a.items.id IS 'first';
+             COMMENT ON COLUMN b.items.id IS 'second';",
+        );
+        let docs: Vec<_> = symbols
+            .iter()
+            .filter(|s| s.name == "id")
+            .map(|s| s.doc_comment.as_deref())
+            .collect();
+        assert_eq!(docs, [Some("first"), Some("second")]);
+    }
+
+    #[test]
     fn test_extract_doc_comment_from_create_table() {
         let code = r#"
             -- Stores user account information and authentication credentials

@@ -398,3 +398,44 @@ fn long_scripts_extract_in_linear_time() {
         started.elapsed()
     );
 }
+
+#[test]
+fn same_line_statement_word_aliases_keep_the_source_table() {
+    for alias in ["fetch", "delete"] {
+        let results = extract(&format!("SELECT a {alias} FROM t;"));
+        assert_eq!(type_usages(&results), ["t"], "{alias}");
+        assert_eq!(columns(&results), [("a", Some("t"))], "{alias}");
+    }
+}
+
+#[test]
+fn a_delete_after_a_from_clause_still_starts_a_statement() {
+    let results = extract("SELECT a FROM t DELETE FROM u;");
+    assert_eq!(columns(&results), [("a", Some("t"))]);
+    assert_eq!(
+        facts(&results, "sql.delete_statement.v1", "table_name"),
+        ["u"]
+    );
+}
+
+#[test]
+fn a_delete_on_the_next_line_still_starts_a_statement() {
+    let results = extract("SELECT a\nDELETE FROM t;");
+    assert_eq!(columns(&results), [("a", None)]);
+    assert_eq!(
+        facts(&results, "sql.delete_statement.v1", "table_name"),
+        ["t"]
+    );
+}
+
+#[test]
+fn comments_and_strings_do_not_turn_comparisons_into_assigned_aliases() {
+    let results = extract(
+        "-- dbo.legacy\n/* NVARCHAR */ CREATE VIEW v AS SELECT a = b FROM t WHERE label = 'dbo.item';",
+    );
+    assert_eq!(names(&results), ["v"]);
+    assert_eq!(
+        columns(&results),
+        [("a", Some("t")), ("b", Some("t")), ("label", Some("t"))]
+    );
+}

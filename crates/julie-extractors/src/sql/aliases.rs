@@ -218,26 +218,33 @@ impl QueryScopes {
             _ => {}
         }
 
-        let children: Vec<Node> = node.children(&mut node.walk()).collect();
-        let has = |wanted: &str| children.iter().any(|child| child.kind() == wanted);
+        if node.child_count() == 0 && kind != "insert" {
+            return;
+        }
+        let has = |wanted: &str| {
+            node.children(&mut node.walk())
+                .any(|child| child.kind() == wanted)
+        };
         position.dollar_quoted |= has("dollar_quote");
-        let binds_references = matches!(kind, "from" | "insert" | "create_index")
-            || (kind == "statement" && (has("keyword_merge") || has("delete")));
         let is_merge = kind == "statement" && has("keyword_merge");
+        let binds_references = matches!(kind, "from" | "insert" | "create_index")
+            || is_merge
+            || (kind == "statement" && has("delete"));
         let writes_one_table = kind == "insert"
             || is_merge
             || (kind == "update"
                 && !has("join")
-                && children
-                    .iter()
+                && node
+                    .children(&mut node.walk())
                     .filter(|child| child.kind() == "relation")
+                    .take(2)
                     .count()
                     == 1);
 
         let mut query = None;
         let mut open_binding = None;
         let mut follows_into = false;
-        for child in &children {
+        for child in node.children(&mut node.walk()) {
             let child_kind = child.kind();
             match child_kind {
                 "select" | "keyword_return" => query = Some(self.open(Some(position.scope))),
@@ -251,7 +258,7 @@ impl QueryScopes {
             match child_kind {
                 "object_reference" if binds_references => {
                     let written = matches!(kind, "from" | "statement") && !is_merge;
-                    self.bind(base, *child, None, inner.scope, written);
+                    self.bind(base, child, None, inner.scope, written);
                     open_binding = Some(self.scopes[inner.scope].tables.len() - 1);
                 }
                 "subquery" if is_merge => {
@@ -261,7 +268,7 @@ impl QueryScopes {
                 "identifier" => {
                     if let Some(binding) = open_binding.take() {
                         let binding = &mut self.scopes[inner.scope].tables[binding];
-                        binding.alias = normalize_sql_identifier(&base.get_node_text(child));
+                        binding.alias = normalize_sql_identifier(&base.get_node_text(&child));
                         binding.explicit = true;
                     }
                 }
@@ -271,7 +278,7 @@ impl QueryScopes {
 
             match (kind, child_kind) {
                 ("insert" | "when_clause", "list") => {
-                    if holds_columns(*child) {
+                    if holds_columns(child) {
                         self.written_columns
                             .insert(child.id(), WrittenTable::OfScope(position.scope));
                     } else {
@@ -279,10 +286,10 @@ impl QueryScopes {
                     }
                 }
                 ("tsql_output_clause", "list") => {
-                    let table = children
-                        .iter()
+                    let table = node
+                        .children(&mut node.walk())
                         .find(|sibling| sibling.kind() == "object_reference")
-                        .and_then(|reference| reference_name(base, *reference))
+                        .and_then(|reference| reference_name(base, reference))
                         .filter(|table| !table.starts_with('@'));
                     self.written_columns
                         .insert(child.id(), WrittenTable::Named(table));
@@ -300,7 +307,7 @@ impl QueryScopes {
                 }
                 (_, "select_expression") if follows_into => {
                     if !position.dollar_quoted
-                        && let Some(target) = only_field(*child)
+                        && let Some(target) = only_field(child)
                     {
                         self.created_tables.insert(target.id());
                     }
@@ -311,7 +318,7 @@ impl QueryScopes {
             follows_into = child_kind == "keyword_into"
                 || (follows_into && (child.is_extra() || is_into_option(child_kind)));
 
-            self.visit(base, *child, inner, child_depth);
+            self.visit(base, child, inner, child_depth);
         }
 
         if writes_one_table {

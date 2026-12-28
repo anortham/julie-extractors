@@ -10,6 +10,7 @@ use crate::sql::helpers::normalize_sql_identifier;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::LazyLock;
 use tree_sitter::Node;
 
@@ -81,9 +82,11 @@ pub(super) fn extract_column_constraints(base: &BaseExtractor, column_node: &Nod
             {
                 constraints.push("CHECK".to_string());
             }
-            "keyword_default" if starts_default_value(*node) => {
-                if let Some(default_value) = default_value_text(base, *node) {
-                    constraints.push(format!("DEFAULT {}", default_value));
+            "keyword_default" => {
+                if let Some(value) =
+                    default_value_range(*node).and_then(|range| base.content.get(range))
+                {
+                    constraints.push(format!("DEFAULT {value}"));
                 }
             }
             _ => {}
@@ -121,19 +124,32 @@ fn next_syntax_sibling(node: Node) -> Option<Node> {
 
 /// The value after `DEFAULT`, with its parentheses and the arguments of a
 /// keyword such as `CURRENT_TIMESTAMP(3)`.
-fn default_value_text(base: &BaseExtractor, keyword: Node) -> Option<String> {
+pub(super) fn default_value_range(keyword: Node) -> Option<Range<usize>> {
+    if !starts_default_value(keyword) {
+        return None;
+    }
     let first = next_syntax_sibling(keyword)?;
     let mut last = first;
     let argument_list = next_syntax_sibling(first)
         .filter(|next| first.kind().starts_with("keyword_") && next.kind() == "(");
-    if first.kind() == "(" || argument_list.is_some() {
-        while last.kind() != ")" {
+    if let Some(opening) = argument_list.or_else(|| (first.kind() == "(").then_some(first)) {
+        let mut depth = 0;
+        last = opening;
+        loop {
+            match last.kind() {
+                "(" => depth += 1,
+                ")" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
             last = last.next_sibling()?;
         }
     }
-    base.content
-        .get(first.start_byte()..last.end_byte())
-        .map(str::to_string)
+    Some(first.start_byte()..last.end_byte())
 }
 
 /// Extract table columns from CREATE TABLE statement
