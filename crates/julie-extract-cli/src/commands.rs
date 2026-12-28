@@ -65,7 +65,9 @@ use crate::reports::{
     outcome, path_error_outcome, path_error_outcome_with_paths, slow_file_skipped_diagnostic,
     spool_error_outcome, write_error_outcome, write_error_outcome_with_profile, write_outcome,
 };
-use crate::spool::{ScanSpool, create_scan_spool, is_spool_artifact_name, reap_unowned_spools};
+use crate::spool::{
+    ScanSpool, create_scan_spool, is_spool_artifact_name, reap_unowned_spools, scan_spool_dir,
+};
 use crate::watchdog::ParentWatchdog;
 
 pub fn run_from_env() -> ExitCode {
@@ -178,9 +180,7 @@ fn scan_collecting_warnings(
             .as_deref()
             .and_then(|spool_dir| spool_dir_inside_root_warning(spool_dir, &root)),
     );
-    if let Some(spool_dir) = controls.spool_dir {
-        reap_unowned_spools(spool_dir);
-    }
+    reap_unowned_spools(&scan_spool_dir(controls.spool_dir));
     let input = artifact_input(&db, Some(&root), None, None);
     if let Some(aborted) = controls.parent_exited_outcome(
         args.parent_pid,
@@ -1646,8 +1646,7 @@ fn holds_non_spool_entries(spool_dir: &Path) -> bool {
 ///
 /// Falling back to an unreapable spool name is the right trade — failing the
 /// scan on an `ENOLCK` scratch mount swaps a leak for an outage — but silently
-/// falling back leaves an operator who adopted `--spool-dir` to stop a leak with
-/// no way to learn the protection is inert.
+/// falling back leaves an operator with no way to learn the protection is inert.
 fn spool_lock_unavailable_warning(spool_dir: Option<&Path>) -> ReportDiagnostic {
     diagnostic(
         ReportCode::SpoolLockUnavailable,

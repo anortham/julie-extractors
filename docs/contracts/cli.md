@@ -240,8 +240,9 @@ independent of `--jobs`: the artifact, row ordering, report counts, and per-file
 failure handling are identical for any worker count.
 
 `--spool-dir <path>` places this scan's extraction spool in the named directory
-instead of the system temporary directory, and enables removal of spool files in
-that directory that no live scan owns. The directory is created when missing.
+instead of the system temporary directory. The directory is created when missing.
+Without the flag the spool goes to the system temporary directory. In both cases
+the scan removes spool files in its spool directory that no live scan owns.
 
 A running scan holds an advisory lock for its spool's lifetime on a sibling
 `<spool>.lock` sentinel, created and locked before the spool file exists. The
@@ -253,12 +254,12 @@ kept. Removal runs once at startup, before this scan creates its own spool, and
 is best effort — a read-only or foreign-owned directory never fails the scan.
 
 Only a spool with a matching sentinel is ever a removal candidate, so a spool
-written without the flag, or by a scan whose sentinel could not be locked, can
-never be removed by anyone. Directories may therefore be shared with flagless
-scans safely; the cost is that those spools are never cleaned up. On a filesystem
+written by a scan whose sentinel could not be locked, or by a `julie-extract`
+version that wrote no sentinel without the flag, is never removed. No other file
+in the directory is ever removed. On a filesystem
 that cannot take the lock at all (some NFS and FUSE scratch mounts return
 `ENOLCK`) the scan falls back to a non-candidate spool name in the requested
-directory rather than failing: the flag makes concurrent scans safer, and
+directory rather than failing: the lock makes concurrent scans safer, and
 refusing to run would trade a leak for an outage.
 
 The spool directory is excluded from discovery, so placing it inside `--root`
@@ -278,10 +279,6 @@ Accepted limit: `flock` is node-local, and network filesystems emulate it per
 node rather than across the cluster. Two machines sharing one `--spool-dir` over
 NFS can each believe they own a sentinel, leaving the minimum-age veto as the
 only guard. Give each machine its own spool directory.
-
-Without the flag the spool goes to the system temporary directory with no
-sentinel and nothing is ever removed, which is what a scan did before the flag
-existed.
 
 `--progress-file <path>` appends live progress records to the named file while the
 scan runs, so a supervisor can tell a healthy long scan from a wedged one during

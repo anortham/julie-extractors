@@ -2200,18 +2200,6 @@ fn absent_fleet_safety_flags_leave_the_scan_report_and_the_filesystem_unchanged(
     let bare_fixture = FixtureRoot::new();
     let bare_output = TempDir::new().unwrap();
     let db = bare_output.path().join("artifact.sqlite");
-    // A spool this test owns the name of. A flagless scan must not reap the
-    // system temporary directory, which is where it puts its own spool.
-    let planted = std::env::temp_dir().join(format!(
-        "julie-extract-scan-owned-spool-{}-1754000000000000000.jsonl",
-        std::process::id()
-    ));
-    let planted_sentinel = std::path::PathBuf::from(format!("{}.lock", planted.display()));
-    std::fs::write(&planted, b"planted").unwrap();
-    std::fs::File::create(&planted_sentinel)
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(3600))
-        .unwrap();
     let root_before = entry_names(&bare_fixture.root);
 
     let bare = json_report(&julie_extract(&[
@@ -2239,13 +2227,6 @@ fn absent_fleet_safety_flags_leave_the_scan_report_and_the_filesystem_unchanged(
         "a flagless scan must write nothing beside the artifact: {:?}",
         entry_names(bare_output.path())
     );
-    assert!(
-        planted.exists() && planted_sentinel.exists(),
-        "reaping is opt-in; a flagless scan must not touch the system temporary directory"
-    );
-    std::fs::remove_file(&planted).unwrap();
-    std::fs::remove_file(&planted_sentinel).unwrap();
-
     let flagged_fixture = FixtureRoot::new();
     let flagged_output = TempDir::new().unwrap();
     let progress = flagged_output.path().join("scan.progress");
@@ -2267,6 +2248,155 @@ fn absent_fleet_safety_flags_leave_the_scan_report_and_the_filesystem_unchanged(
 
     assert_eq!(stable_report(&bare), stable_report(&flagged));
     assert!(progress.exists(), "the flagged scan should write progress");
+}
+
+/// A real scan that stays in extraction far longer than a test needs it, and is
+/// killed when dropped.
+struct LongScan(std::process::Child);
+
+impl LongScan {
+    /// Starts a flagless scan and returns it with its spool once that exists.
+    fn start(fixture: &FixtureRoot, temp: &Path) -> (Self, std::path::PathBuf) {
+        let db = fixture.path("artifact.sqlite");
+        let args = [
+            "scan",
+            "--root",
+            fixture.root_str(),
+            "--db",
+            path_str(&db),
+            "--jobs",
+            "1",
+            "--json",
+        ];
+        // An existing artifact makes the next scan spool instead of streaming.
+        assert_success(julie_extract_in_temp(temp, &args));
+        let source = "pub fn busy(value: u32) -> u32 { value + 1 }\n".repeat(2000);
+        for index in 0..300 {
+            std::fs::write(fixture.path(&format!("busy_{index}.rs")), &source).unwrap();
+        }
+        let mut scan = Self(
+            Command::new(env!("CARGO_BIN_EXE_julie-extract"))
+                .args(args)
+                .envs(temp_env(temp))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(spool) = entry_names(temp)
+                .into_iter()
+                .find(|name| name.ends_with(".jsonl"))
+            {
+                return (scan, temp.join(spool));
+            }
+            assert!(
+                scan.is_running() && std::time::Instant::now() < deadline,
+                "the scan never showed a spool"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn is_running(&mut self) -> bool {
+        self.0.try_wait().unwrap().is_none()
+    }
+}
+
+impl Drop for LongScan {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn temp_env(temp: &Path) -> [(&'static str, &Path); 3] {
+    [("TMPDIR", temp), ("TMP", temp), ("TEMP", temp)]
+}
+
+fn julie_extract_in_temp(temp: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_julie-extract"))
+        .args(args)
+        .envs(temp_env(temp))
+        .output()
+        .unwrap()
+}
+
+fn age_sentinel(spool: &Path) -> std::path::PathBuf {
+    let sentinel = std::path::PathBuf::from(format!("{}.lock", spool.display()));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&sentinel)
+        .expect("a flagless spool must have a sentinel")
+        .set_modified(SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
+    sentinel
+}
+
+fn scan_in_temp(temp: &Path) {
+    let fixture = FixtureRoot::new();
+    assert_success(julie_extract_in_temp(
+        temp,
+        &[
+            "scan",
+            "--root",
+            fixture.root_str(),
+            "--db",
+            path_str(&fixture.path("artifact.sqlite")),
+            "--json",
+        ],
+    ));
+}
+
+#[test]
+fn a_scan_without_a_spool_dir_reclaims_a_killed_scans_spool_but_never_a_live_one() {
+    let fixture = FixtureRoot::new();
+    let temp = TempDir::new().unwrap();
+    let (mut live, spool) = LongScan::start(&fixture, temp.path());
+    let sentinel = age_sentinel(&spool);
+
+    scan_in_temp(temp.path());
+
+    assert!(live.is_running(), "the first scan must still be running");
+    assert!(spool.exists(), "a live scan's spool must survive");
+    assert!(sentinel.exists());
+
+    drop(live);
+    assert!(spool.exists(), "a killed scan runs no cleanup");
+    scan_in_temp(temp.path());
+
+    assert!(!spool.exists(), "the next scan should reclaim the spool");
+    assert!(!sentinel.exists());
+}
+
+#[test]
+fn reaping_the_default_temp_directory_leaves_every_file_without_a_sentinel() {
+    let temp = TempDir::new().unwrap();
+    let (unowned, unowned_sentinel) =
+        plant_spool_pair(temp.path(), 4242, Duration::from_secs(3600));
+    let kept = [
+        "julie-extract-scan-spool-4243-1754.jsonl",
+        "julie-extract-scan-owned-spool-4244-1754.jsonl",
+        "julie-extract-scan-spool-4245-1754.jsonl.lock",
+        "other.jsonl",
+        "other.jsonl.lock",
+    ];
+    for name in kept {
+        std::fs::File::create(temp.path().join(name))
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3600))
+            .unwrap();
+    }
+
+    scan_in_temp(temp.path());
+
+    assert!(!unowned.exists());
+    assert!(!unowned_sentinel.exists());
+    assert_eq!(
+        entry_names(temp.path()),
+        kept.into_iter().map(str::to_string).collect()
+    );
 }
 
 #[test]
